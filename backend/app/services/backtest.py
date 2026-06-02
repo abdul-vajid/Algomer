@@ -43,8 +43,9 @@ RULES = {
 
 
 _BARS_PER_DAY = {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "4h": 6, "1d": 1}
-_MAX_BARS = 3000  # cap to keep backtests fast
-_DEFAULT_BARS = {"1d": 1100, "4h": 2200, "1h": 1500, "15m": 2200, "5m": 2200, "1m": 2200}
+_MAX_BARS = 4000  # cap to keep backtests fast
+# default windows pull as much history as is sensible -> more trades to judge
+_DEFAULT_BARS = {"1d": 2500, "4h": 4000, "1h": 4000, "15m": 3000, "5m": 3000, "1m": 3000}
 
 
 @dataclass

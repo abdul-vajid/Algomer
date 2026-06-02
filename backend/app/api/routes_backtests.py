@@ -75,7 +75,7 @@ def get_trades(run_id: str, user: dict = CurrentUser, conn: psycopg.Connection =
                qty, fees, pnl, exit_reason
         from trades
         where source_id = %s and user_id = %s
-        order by entry_time asc
+        order by entry_time desc
         """,
         (run_id, user["id"]),
     ).fetchall()
