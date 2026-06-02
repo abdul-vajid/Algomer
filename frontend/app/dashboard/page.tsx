@@ -33,6 +33,8 @@ export default function DashboardPage() {
   const [signal, setSignal] = useState(9);
   const [period, setPeriod] = useState(14);
   const [capital, setCapital] = useState(10000);
+  const [slPct, setSlPct] = useState(0);
+  const [tpPct, setTpPct] = useState(0);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,6 +94,8 @@ export default function DashboardPage() {
           params: params(),
           start_capital: capital,
           lookback_days: lookback,
+          sl_pct: slPct,
+          tp_pct: tpPct,
         }),
       });
       await loadRuns();
@@ -183,6 +187,13 @@ export default function DashboardPage() {
 
             <Field label="Capital (USDT)">
               <input type="number" min={100} step={100} value={capital} onChange={(e) => setCapital(+e.target.value)} className={`${inputCls} w-28`} />
+            </Field>
+
+            <Field label="Stop %">
+              <input type="number" min={0} step={0.5} value={slPct} onChange={(e) => setSlPct(+e.target.value)} className={`${inputCls} w-20`} title="0 = off" />
+            </Field>
+            <Field label="Take %">
+              <input type="number" min={0} step={0.5} value={tpPct} onChange={(e) => setTpPct(+e.target.value)} className={`${inputCls} w-20`} title="0 = off" />
             </Field>
 
             <button

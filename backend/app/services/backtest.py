@@ -58,11 +58,16 @@ class BacktestConfig:
     fee_bps: float = 10.0
     slippage_bps: float = 5.0
     lookback_days: int = 0   # 0 = default window for the timeframe
+    sl_pct: float = 0.0      # stop-loss %, 0 = off
+    tp_pct: float = 0.0      # take-profit %, 0 = off
 
     def __post_init__(self):
         self.params = self.params or {}
         if self.rule not in RULES:
             raise ValueError(f"Unknown rule '{self.rule}'. Known: {list(RULES)}")
+
+    def uses_sltp(self) -> bool:
+        return self.sl_pct > 0 or self.tp_pct > 0
 
     def bars(self) -> int:
         if self.lookback_days and self.lookback_days > 0:
@@ -76,6 +81,7 @@ class BacktestConfig:
             "start_capital": self.start_capital,
             "fee_bps": self.fee_bps, "slippage_bps": self.slippage_bps,
             "lookback_days": self.lookback_days,
+            "sl_pct": self.sl_pct, "tp_pct": self.tp_pct,
         }
 
 
@@ -155,6 +161,79 @@ def _intraday_metrics(result, start_capital: float) -> dict:
     }
 
 
+def run_sim(df: pd.DataFrame, target: pd.Series, start_capital: float,
+            fee_bps: float, slippage_bps: float, sl_pct: float, tp_pct: float):
+    """Bar-by-bar long/flat backtest WITH stop-loss / take-profit.
+
+    Decision at close[t-1] is filled at open[t] (no lookahead); while in a
+    position, an intrabar stop-loss/take-profit can exit at the level itself.
+    If both could trigger in one bar, the stop is assumed hit first (conservative).
+    """
+    import numpy as np
+    from research.edge_study.backtest import BacktestResult, Trade
+
+    o = df["open"].values; h = df["high"].values
+    lo = df["low"].values; c = df["close"].values
+    times = df["open_time"].reset_index(drop=True)
+    tgt = target.reset_index(drop=True).fillna(0).astype(float).values
+    cost = (fee_bps + slippage_bps) / 10_000.0
+    sl = sl_pct / 100.0 if sl_pct else None
+    tp = tp_pct / 100.0 if tp_pct else None
+    n = len(df)
+
+    cash = start_capital
+    in_pos = False
+    qty = 0.0
+    entry_price = entry_fee = 0.0
+    entry_time = None
+    entry_equity = start_capital
+    equity = np.empty(n)
+    pos_arr = np.zeros(n)
+    trades: list = []
+
+    def _close(px: float, i: int, reason: str):
+        nonlocal cash, in_pos, qty
+        proceeds = qty * px
+        fee = proceeds * cost
+        cash += proceeds - fee
+        trades.append(Trade(entry_time, times.iloc[i], entry_equity, cash,
+                            entry_price, px, qty, entry_fee + fee, reason))
+        in_pos = False
+        qty = 0.0
+
+    for i in range(n):
+        desired = tgt[i - 1] if i > 0 else 0.0
+        if i > 0:
+            if in_pos and desired < 1:
+                _close(o[i], i, "signal")
+            elif not in_pos and desired >= 1:
+                px = o[i]
+                q = cash / (px * (1 + cost))
+                entry_fee = q * px * cost
+                qty, entry_price, entry_time, entry_equity = q, px, times.iloc[i], cash
+                cash -= q * px + entry_fee
+                in_pos = True
+        if in_pos and (sl or tp):
+            stop_p = entry_price * (1 - sl) if sl else None
+            tp_p = entry_price * (1 + tp) if tp else None
+            if stop_p is not None and lo[i] <= stop_p:
+                _close(stop_p, i, "stop_loss")
+            elif tp_p is not None and h[i] >= tp_p:
+                _close(tp_p, i, "take_profit")
+        equity[i] = cash + (qty * c[i] if in_pos else 0.0)
+        pos_arr[i] = 1.0 if in_pos else 0.0
+
+    if in_pos:  # final mark-to-market
+        trades.append(Trade(entry_time, times.iloc[-1], entry_equity, equity[-1],
+                            entry_price, c[-1], qty, entry_fee, "end"))
+
+    eq = pd.Series(equity, index=df["open_time"].values)
+    net_ret = eq.pct_change().fillna(0.0)
+    pos = pd.Series(pos_arr, index=df["open_time"].values)
+    return BacktestResult(equity=eq, net_ret=net_ret, position=pos, trades=trades,
+                          start_capital=start_capital, fee_bps=fee_bps, slippage_bps=slippage_bps)
+
+
 def _finite(x: float) -> float | None:
     return x if isinstance(x, (int, float)) and math.isfinite(x) else None
 
@@ -174,10 +253,14 @@ def run_and_persist(
     (backtest_run_id, metrics)."""
     symbol_id, df = load_window(conn, cfg.symbol, cfg.timeframe, cfg.bars())
     target = RULES[cfg.rule](df, cfg.params)
-    result = run_backtest(
-        df, target, start_capital=cfg.start_capital,
-        fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps,
-    )
+    if cfg.uses_sltp():
+        result = run_sim(df, target, cfg.start_capital, cfg.fee_bps,
+                         cfg.slippage_bps, cfg.sl_pct, cfg.tp_pct)
+    else:
+        result = run_backtest(
+            df, target, start_capital=cfg.start_capital,
+            fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps,
+        )
     metrics = compute_metrics(result, cfg.timeframe)
 
     # Buy & Hold benchmark over the same data + window
@@ -225,7 +308,7 @@ def run_and_persist(
             trade_rows.append((
                 "backtest", run_id, user_id, strategy_id, symbol_id, "buy",
                 t.entry_time, t.entry_price, t.exit_time, t.exit_price, t.qty,
-                t.fees, t.pnl, "signal",
+                t.fees, t.pnl, getattr(t, "exit_reason", "signal"),
             ))
         if trade_rows:
             cur.executemany(

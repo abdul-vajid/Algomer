@@ -18,6 +18,8 @@ class BacktestRequest(BaseModel):
     fee_bps: float = Field(10.0, ge=0)
     slippage_bps: float = Field(5.0, ge=0)
     lookback_days: int = Field(0, ge=0, description="0 = default window for the timeframe")
+    sl_pct: float = Field(0.0, ge=0, description="stop-loss %, 0 = off")
+    tp_pct: float = Field(0.0, ge=0, description="take-profit %, 0 = off")
 
 
 class BacktestSummary(BaseModel):

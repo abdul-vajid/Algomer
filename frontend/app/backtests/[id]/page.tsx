@@ -153,7 +153,7 @@ export default function BacktestPage() {
                   <thead className="text-neutral-400 border-b border-neutral-800 text-left">
                     <tr>
                       <Th>Entry</Th><Th>Entry px</Th><Th>Exit</Th><Th>Exit px</Th>
-                      <Th>Qty</Th><Th>Fees</Th><Th>P&amp;L</Th>
+                      <Th>Qty</Th><Th>Fees</Th><Th>P&amp;L</Th><Th>Exit</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -166,6 +166,10 @@ export default function BacktestPage() {
                         <Td>{num(t.qty, 4)}</Td>
                         <Td className="text-neutral-500">{money(t.fees)}</Td>
                         <Td className={signClass(t.pnl)}>{money(t.pnl)}</Td>
+                        <Td className={
+                          t.exit_reason === "stop_loss" ? "text-red-400" :
+                          t.exit_reason === "take_profit" ? "text-emerald-400" : "text-neutral-500"
+                        }>{(t.exit_reason ?? "—").replace("_", " ")}</Td>
                       </tr>
                     ))}
                   </tbody>

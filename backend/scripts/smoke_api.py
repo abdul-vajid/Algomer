@@ -77,6 +77,17 @@ def main() -> None:
     r = client.get("/api/v1/signals", params={"symbol": "BTC/USDT", "rule": "rsi", "limit": 5}, headers=H)
     check("signal history", r.status_code == 200 and len(r.json()) >= 1, f"{len(r.json())} rows")
 
+    # SL/TP backtest — buy & hold only exits via stop/target, so reasons must appear
+    r = client.post("/api/v1/backtests", headers=H,
+                    json={"symbol": "BTC/USDT", "timeframe": "1h", "rule": "buy_and_hold",
+                          "lookback_days": 60, "sl_pct": 2, "tp_pct": 3})
+    sltp_id = r.json().get("id") if r.status_code == 201 else None
+    reasons = set()
+    if sltp_id:
+        reasons = {t["exit_reason"] for t in client.get(f"/api/v1/backtests/{sltp_id}/trades", headers=H).json()}
+        client.delete(f"/api/v1/backtests/{sltp_id}", headers=H)
+    check("backtest with SL/TP", bool(sltp_id) and bool(reasons & {"stop_loss", "take_profit"}), str(reasons))
+
     r = client.post(
         "/api/v1/backtests",
         headers=H,

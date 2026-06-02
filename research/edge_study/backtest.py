@@ -35,6 +35,7 @@ class Trade:
     exit_price: float    # close of the last bar the position was held
     qty: float           # units of the base asset (all-in long/flat)
     fees: float          # modelled fee + slippage over the round trip
+    exit_reason: str = "signal"  # signal | stop_loss | take_profit | end
 
     @property
     def ret(self) -> float:
