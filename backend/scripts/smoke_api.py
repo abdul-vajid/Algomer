@@ -110,6 +110,10 @@ def main() -> None:
         r = client.delete(f"/api/v1/alerts/{alert_id}", headers=H)
         check("delete alert", r.status_code == 204)
 
+    r = client.get("/api/v1/trade-plan", params={"symbol": "BTC/USDT", "timeframe": "1h"}, headers=H)
+    tp_ok = r.status_code == 200 and "buy_zone" in r.json() and "mood" in r.json()
+    check("trade plan", tp_ok, f"R:R {r.json().get('risk_reward')} mood {r.json().get('mood',{}).get('label')}" if tp_ok else r.text[:120])
+
     # strategies + paper trading
     r = client.post("/api/v1/strategies", headers=H, json={
         "name": "smoke BH", "symbol": "SOL/USDT", "timeframe": "1d",

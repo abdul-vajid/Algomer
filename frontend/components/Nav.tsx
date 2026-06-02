@@ -13,6 +13,7 @@ const TABS = [
   { href: "/markets", label: "Markets" },
   { href: "/scanner", label: "Scanner" },
   { href: "/signals", label: "Signals" },
+  { href: "/plan", label: "Trade Plan" },
   { href: "/strategies", label: "Strategies" },
   { href: "/backtests", label: "Backtests", match: ["/dashboard", "/backtests"] },
   { href: "/alerts", label: "Alerts" },

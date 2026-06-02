@@ -167,3 +167,41 @@ class PaperStatus(BaseModel):
     return_pct: float
     position: Optional[PaperPosition] = None
     trades: list[TradeOut] = []
+
+
+class MoodOut(BaseModel):
+    score: int
+    label: str
+    advice: str
+    rsi: float
+
+
+class ZoneOut(BaseModel):
+    lo: float
+    hi: float
+    mid: float
+    touches: int
+
+
+class PlanPosition(BaseModel):
+    qty: float
+    notional: float
+    risk_amount: float
+    capped: bool
+
+
+class TradePlanOut(BaseModel):
+    symbol: str
+    timeframe: str
+    price: float
+    mood: MoodOut
+    buy_zone: list[float]
+    target_zone: list[float]
+    stop: Optional[float]
+    entry: float
+    risk_reward: Optional[float]
+    position: PlanPosition
+    supports: list[ZoneOut]
+    resistances: list[ZoneOut]
+    rationale: str
+    warnings: list[str]

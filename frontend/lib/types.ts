@@ -140,6 +140,23 @@ export interface PaperStatus {
   trades: Trade[];
 }
 
+export interface TradePlan {
+  symbol: string;
+  timeframe: string;
+  price: number;
+  mood: { score: number; label: string; advice: string; rsi: number };
+  buy_zone: [number, number];
+  target_zone: [number, number];
+  stop: number | null;
+  entry: number;
+  risk_reward: number | null;
+  position: { qty: number; notional: number; risk_amount: number; capped: boolean };
+  supports: { lo: number; hi: number; mid: number; touches: number }[];
+  resistances: { lo: number; hi: number; mid: number; touches: number }[];
+  rationale: string;
+  warnings: string[];
+}
+
 // strategy rules (position-target) — distinct from signal rules
 export const STRATEGY_RULES = [
   { value: "ema_crossover", label: "EMA Crossover" },
