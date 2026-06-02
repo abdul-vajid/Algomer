@@ -95,6 +95,21 @@ def main() -> None:
         r = client.get(f"/api/v1/backtests/{run_id}/trades", headers=H)
         check("get trades", r.status_code == 200, f"{len(r.json())} trades")
 
+    # alerts + scanner
+    r = client.get("/api/v1/scanner", headers=H)
+    check("scanner", r.status_code == 200 and len(r.json()) >= 1, f"{len(r.json())} coins")
+    r = client.post("/api/v1/alerts", headers=H,
+                    json={"symbol": "BTC/USDT", "kind": "price", "config": {"op": "above", "value": 1}})
+    alert_id = r.json().get("id") if r.status_code == 201 else None
+    check("create alert", bool(alert_id))
+    r = client.get("/api/v1/alerts", headers=H)
+    check("list alerts", r.status_code == 200 and any(a["id"] == alert_id for a in r.json()))
+    r = client.get("/api/v1/notifications", headers=H)
+    check("list notifications", r.status_code == 200)
+    if alert_id:
+        r = client.delete(f"/api/v1/alerts/{alert_id}", headers=H)
+        check("delete alert", r.status_code == 204)
+
     failed = [c for c in checks if not c[1]]
     print(f"\n{'ALL PASSED' if not failed else f'{len(failed)} FAILED'} "
           f"({len(checks)-len(failed)}/{len(checks)})")

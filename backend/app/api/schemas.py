@@ -77,3 +77,41 @@ class SignalOut(BaseModel):
     confidence: int
     candle_close: str
     params: Optional[dict[str, Any]] = None
+
+
+AlertKind = Literal["signal", "rsi", "price"]
+
+
+class AlertCreate(BaseModel):
+    symbol: str = Field(..., examples=["BTC/USDT"])
+    timeframe: str = "1h"
+    kind: AlertKind
+    config: dict[str, Any]
+    note: Optional[str] = None
+
+
+class AlertOut(BaseModel):
+    id: str
+    symbol: str
+    timeframe: str
+    kind: str
+    config: dict[str, Any]
+    note: Optional[str]
+    enabled: bool
+    last_fired_at: Optional[str]
+    created_at: str
+
+
+class AlertEventOut(BaseModel):
+    id: int
+    message: str
+    symbol: Optional[str]
+    read: bool
+    triggered_at: str
+
+
+class ScannerRow(BaseModel):
+    symbol: str
+    price: Optional[float]
+    change_pct_24h: Optional[float]
+    signals: dict[str, dict[str, Any]]  # rule -> {signal, confidence}

@@ -75,6 +75,35 @@ export interface SignalOut {
   params: Record<string, unknown> | null;
 }
 
+export type AlertKind = "signal" | "rsi" | "price";
+
+export interface Alert {
+  id: string;
+  symbol: string;
+  timeframe: string;
+  kind: AlertKind;
+  config: Record<string, unknown>;
+  note: string | null;
+  enabled: boolean;
+  last_fired_at: string | null;
+  created_at: string;
+}
+
+export interface AlertEvent {
+  id: number;
+  message: string;
+  symbol: string | null;
+  read: boolean;
+  triggered_at: string;
+}
+
+export interface ScannerRow {
+  symbol: string;
+  price: number | null;
+  change_pct_24h: number | null;
+  signals: Record<string, { signal: "BUY" | "SELL" | "HOLD"; confidence: number }>;
+}
+
 export const RULE_LABELS: Record<string, string> = {
   ema_crossover: "EMA Crossover",
   macd_crossover: "MACD Crossover",
