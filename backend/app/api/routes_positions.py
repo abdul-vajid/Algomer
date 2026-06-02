@@ -33,6 +33,12 @@ def list_positions(user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
         raise HTTPException(503, "Price feed unavailable")
 
 
+@router.delete("/{pid}", status_code=204)
+def delete_position(pid: str, user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
+    conn.execute("delete from positions where id=%s and user_id=%s", (pid, user["id"]))
+    conn.commit()
+
+
 @router.post("/{pid}/close", response_model=list[PositionOut])
 def close(pid: str, user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
     try:

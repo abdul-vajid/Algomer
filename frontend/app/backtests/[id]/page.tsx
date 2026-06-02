@@ -50,9 +50,22 @@ export default function BacktestPage() {
     <>
       <Nav />
       <main className="mx-auto max-w-5xl px-4 py-8 space-y-6">
-        <Link href="/dashboard" className="text-sm text-neutral-400 hover:text-neutral-200">
-          ← Back to dashboard
-        </Link>
+        <div className="flex items-center justify-between">
+          <Link href="/dashboard" className="text-sm text-neutral-400 hover:text-neutral-200">
+            ← Back to dashboard
+          </Link>
+          {detail && (
+            <button
+              onClick={async () => {
+                await apiFetch(`/api/v1/backtests/${id}`, { method: "DELETE" });
+                router.push("/dashboard");
+              }}
+              className="text-sm rounded-md border border-neutral-700 px-3 py-1.5 text-neutral-400 hover:text-red-400 hover:border-red-500/40 transition"
+            >
+              Delete backtest
+            </button>
+          )}
+        </div>
 
         {error && <p className="text-sm text-red-400">{error}</p>}
         {!detail && !error && <p className="text-sm text-neutral-500">Loading…</p>}

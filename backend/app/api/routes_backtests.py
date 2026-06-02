@@ -60,6 +60,16 @@ def get_backtest(run_id: str, user: dict = CurrentUser, conn: psycopg.Connection
     return _get_detail(conn, user["id"], run_id)
 
 
+@router.delete("/{run_id}", status_code=204)
+def delete_backtest(run_id: str, user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
+    conn.execute(
+        "delete from trades where source_id=%s and user_id=%s and account_kind='backtest'",
+        (run_id, user["id"]),
+    )
+    conn.execute("delete from backtest_runs where id=%s and user_id=%s", (run_id, user["id"]))
+    conn.commit()
+
+
 @router.get("/{run_id}/trades", response_model=list[TradeOut])
 def get_trades(run_id: str, user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
     # ownership: the run must belong to the caller

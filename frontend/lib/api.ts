@@ -25,5 +25,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     }
     throw new Error(detail || `Request failed (${res.status})`);
   }
+  // 204 / empty body (e.g. DELETE) — nothing to parse
+  if (res.status === 204 || res.headers.get("content-length") === "0") {
+    return undefined as T;
+  }
   return res.json() as Promise<T>;
 }

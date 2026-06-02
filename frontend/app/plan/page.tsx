@@ -77,6 +77,14 @@ export default function PlanPage() {
     const out = await apiFetch<Position[]>(`/api/v1/positions/${p.id}/close`, { method: "POST" });
     setPositions(out);
   }
+  async function removePosition(p: Position) {
+    setPositions((prev) => prev.filter((x) => x.id !== p.id)); // optimistic
+    try {
+      await apiFetch(`/api/v1/positions/${p.id}`, { method: "DELETE" });
+    } catch {
+      loadPositions();
+    }
+  }
 
   if (!user) return <div className="py-32 text-center text-neutral-500">Loading…</div>;
 
@@ -265,7 +273,10 @@ export default function PlanPage() {
                   {closed.map((p) => (
                     <div key={p.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2 text-sm">
                       <span><span className={p.direction === "long" ? "text-emerald-400" : "text-red-400"}>{p.direction.toUpperCase()}</span> <span className="text-neutral-400">{p.symbol.replace("/USDT", "")} {p.leverage}x</span></span>
-                      <span className={`tabular-nums font-medium ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)} <span className="text-xs">({p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(0)}%)</span></span>
+                      <span className="flex items-center gap-2">
+                        <span className={`tabular-nums font-medium ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)} <span className="text-xs">({p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(0)}%)</span></span>
+                        <button onClick={() => removePosition(p)} className="text-neutral-600 hover:text-red-400 transition" title="Delete from history">✕</button>
+                      </span>
                     </div>
                   ))}
                 </div>

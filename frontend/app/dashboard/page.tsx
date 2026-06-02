@@ -45,6 +45,15 @@ export default function DashboardPage() {
     setRuns(list);
   }, []);
 
+  async function deleteRun(id: string) {
+    setRuns((prev) => prev.filter((r) => r.id !== id)); // optimistic
+    try {
+      await apiFetch(`/api/v1/backtests/${id}`, { method: "DELETE" });
+    } catch {
+      loadRuns(); // restore on failure
+    }
+  }
+
   useEffect(() => {
     if (!user) return;
     (async () => {
@@ -206,7 +215,7 @@ export default function DashboardPage() {
                 <thead className="text-neutral-400 border-b border-neutral-800">
                   <tr className="text-left">
                     <Th>Symbol</Th><Th>Strategy</Th><Th>Return</Th><Th>Sharpe</Th>
-                    <Th>Max DD</Th><Th>Trades</Th><Th>Date</Th>
+                    <Th>Max DD</Th><Th>Trades</Th><Th>Date</Th><Th></Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -223,6 +232,15 @@ export default function DashboardPage() {
                       <Td className="text-red-400">{pct(r.metrics?.max_drawdown_pct)}</Td>
                       <Td>{r.metrics?.num_trades ?? "—"}</Td>
                       <Td className="text-neutral-500">{date(r.created_at)}</Td>
+                      <Td>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); deleteRun(r.id); }}
+                          className="text-neutral-600 hover:text-red-400 transition"
+                          title="Delete backtest"
+                        >
+                          ✕
+                        </button>
+                      </Td>
                     </tr>
                   ))}
                 </tbody>
@@ -247,5 +265,5 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     </label>
   );
 }
-const Th = ({ children }: { children: React.ReactNode }) => <th className="px-4 py-2 font-medium">{children}</th>;
+const Th = ({ children }: { children?: React.ReactNode }) => <th className="px-4 py-2 font-medium">{children}</th>;
 const Td = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;

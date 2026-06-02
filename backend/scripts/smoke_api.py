@@ -94,6 +94,9 @@ def main() -> None:
               f"{len(r.json().get('equity_curve', []))} equity points")
         r = client.get(f"/api/v1/backtests/{run_id}/trades", headers=H)
         check("get trades", r.status_code == 200, f"{len(r.json())} trades")
+        r = client.delete(f"/api/v1/backtests/{run_id}", headers=H)
+        gone = client.get(f"/api/v1/backtests/{run_id}", headers=H).status_code == 404
+        check("delete backtest", r.status_code == 204 and gone)
 
     # alerts + scanner
     r = client.get("/api/v1/scanner", headers=H)
@@ -126,6 +129,9 @@ def main() -> None:
         r = client.post(f"/api/v1/positions/{pid}/close", headers=H)
         closed = next((p for p in r.json() if p["id"] == pid), None)
         check("exit position", r.status_code == 200 and closed and closed["status"] == "closed", f"pnl {closed['pnl'] if closed else '?'}")
+        r = client.delete(f"/api/v1/positions/{pid}", headers=H)
+        absent = all(p["id"] != pid for p in client.get("/api/v1/positions", headers=H).json())
+        check("delete position", r.status_code == 204 and absent)
 
     # strategies + paper trading
     r = client.post("/api/v1/strategies", headers=H, json={
