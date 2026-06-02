@@ -19,10 +19,24 @@ decisions.
 | [docs/FRD.md](docs/FRD.md) | Functional Requirements — *how it behaves* |
 | [docs/TDD.md](docs/TDD.md) | Technical Design — *how it's built* |
 | [research/README.md](research/README.md) | Edge-validation study (run this first) |
+| [supabase/README.md](supabase/README.md) | Database + auth layer (schema, RLS, setup) |
 
-## Planned stack (per PRD §10 / TDD §3)
+## Stack
 
-Next.js · FastAPI · PostgreSQL + TimescaleDB · Redis + Celery · Docker / AWS ECS
+**Supabase** (Postgres · Auth · RLS · Realtime) · **Python** backend/worker
+(FastAPI; Binance ingest, signals, backtests, paper engine) · **Next.js**
+frontend. Uses Supabase's new API keys (`sb_publishable_…` / `sb_secret_…`),
+not the legacy `anon` key. Live real-money trading is **not built** and stays
+gated off (`ENABLE_LIVE_TRADING=false`) until explicitly approved.
+
+## Layout
+
+```
+docs/        PRD · FRD · TDD
+research/    edge-validation study (the decision gate)
+supabase/    migrations (schema + RLS) — the data/auth layer
+backend/     Python API + worker (config, Supabase client, services)
+```
 
 ## Quick start — run the edge study
 
