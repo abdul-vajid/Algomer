@@ -15,6 +15,19 @@ export interface Metrics {
   profit_factor: number | null;
   num_trades: number;
   time_in_market_pct: number | null;
+  // intraday extras
+  trades_per_day?: number;
+  avg_hold_hours?: number | null;
+  expectancy?: number;
+  avg_win?: number;
+  avg_loss?: number;
+  max_consecutive_losses?: number;
+  total_fees?: number;
+  fee_drag_pct?: number;
+  elapsed_days?: number;
+  benchmark_return_pct?: number | null;
+  beats_buy_hold?: boolean;
+  benchmark_curve?: EquityPoint[];
 }
 
 export interface BacktestSummary {

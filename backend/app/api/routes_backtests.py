@@ -24,6 +24,7 @@ def create_backtest(
         symbol=req.symbol, timeframe=req.timeframe, rule=req.rule,
         params=req.params, start_capital=req.start_capital,
         fee_bps=req.fee_bps, slippage_bps=req.slippage_bps,
+        lookback_days=req.lookback_days,
     )
     try:
         run_id, _ = run_and_persist(conn, user["id"], cfg)

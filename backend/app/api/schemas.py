@@ -17,6 +17,7 @@ class BacktestRequest(BaseModel):
     start_capital: float = Field(10_000.0, gt=0)
     fee_bps: float = Field(10.0, ge=0)
     slippage_bps: float = Field(5.0, ge=0)
+    lookback_days: int = Field(0, ge=0, description="0 = default window for the timeframe")
 
 
 class BacktestSummary(BaseModel):

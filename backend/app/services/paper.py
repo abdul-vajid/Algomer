@@ -116,7 +116,7 @@ def step_account(conn: psycopg.Connection, account: dict) -> list[str]:
         budget = cash * allocation
         qty = budget / (price * (1 + fee_rate)) if price > 0 else 0.0
         entry_fee = qty * price * fee_rate
-        if qty > 0 and cash >= qty * price + entry_fee:
+        if qty > 0 and qty * price + entry_fee <= cash + 1e-6:  # tolerant of fp rounding
             cash -= qty * price + entry_fee
             conn.execute(
                 "insert into trades (account_kind, source_id, user_id, strategy_id, symbol_id, side, "

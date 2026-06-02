@@ -42,6 +42,11 @@ RULES = {
 }
 
 
+_BARS_PER_DAY = {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "4h": 6, "1d": 1}
+_MAX_BARS = 3000  # cap to keep backtests fast
+_DEFAULT_BARS = {"1d": 1100, "4h": 2200, "1h": 1500, "15m": 2200, "5m": 2200, "1m": 2200}
+
+
 @dataclass
 class BacktestConfig:
     symbol: str            # canonical, e.g. 'BTC/USDT'
@@ -51,11 +56,17 @@ class BacktestConfig:
     start_capital: float = 10_000.0
     fee_bps: float = 10.0
     slippage_bps: float = 5.0
+    lookback_days: int = 0   # 0 = default window for the timeframe
 
     def __post_init__(self):
         self.params = self.params or {}
         if self.rule not in RULES:
             raise ValueError(f"Unknown rule '{self.rule}'. Known: {list(RULES)}")
+
+    def bars(self) -> int:
+        if self.lookback_days and self.lookback_days > 0:
+            return min(self.lookback_days * _BARS_PER_DAY.get(self.timeframe, 24), _MAX_BARS)
+        return _DEFAULT_BARS.get(self.timeframe, 1500)
 
     def snapshot(self) -> dict:
         return {
@@ -63,6 +74,7 @@ class BacktestConfig:
             "rule": self.rule, "params": self.params,
             "start_capital": self.start_capital,
             "fee_bps": self.fee_bps, "slippage_bps": self.slippage_bps,
+            "lookback_days": self.lookback_days,
         }
 
 
@@ -95,6 +107,53 @@ def load_ohlcv(conn: psycopg.Connection, symbol: str, timeframe: str) -> tuple[i
     return symbol_id, df
 
 
+def load_window(conn: psycopg.Connection, symbol: str, timeframe: str, bars: int) -> tuple[int, pd.DataFrame]:
+    """Load the most recent `bars` candles for a backtest window, fetching any
+    missing history from Binance (so intraday timeframes work, not just 1d)."""
+    from .market_data import load_candles_window
+
+    sid = conn.execute("select id from symbols where canonical=%s", (symbol,)).fetchone()
+    if not sid:
+        raise ValueError(f"Symbol not seeded: {symbol}")
+    rows = load_candles_window(conn, symbol, timeframe, bars)
+    if not rows:
+        raise ValueError(f"No OHLCV for {symbol} {timeframe}")
+    df = pd.DataFrame(rows, columns=["open_time", "open", "high", "low", "close", "volume"])
+    df["open_time"] = pd.to_datetime(df["open_time"], utc=True)
+    for c in ["open", "high", "low", "close", "volume"]:
+        df[c] = df[c].astype(float)
+    return sid[0], df
+
+
+def _intraday_metrics(result, start_capital: float) -> dict:
+    """Day-trading-relevant stats: turnover, hold time, expectancy, fee drag."""
+    eq = result.equity
+    elapsed_days = max(pd.Timedelta(eq.index[-1] - eq.index[0]).total_seconds() / 86_400.0, 1e-9)
+    trades = result.trades
+    pnls = [t.pnl for t in trades]
+    wins = [p for p in pnls if p > 0]
+    losses = [p for p in pnls if p < 0]
+    holds = [(pd.Timestamp(t.exit_time) - pd.Timestamp(t.entry_time)).total_seconds() / 3600.0
+             for t in trades if t.exit_time is not None]
+    total_fees = sum(t.fees for t in trades)
+    mc = cur = 0
+    for p in pnls:
+        cur = cur + 1 if p < 0 else 0
+        mc = max(mc, cur)
+    n = len(trades)
+    return {
+        "trades_per_day": round(n / elapsed_days, 2),
+        "avg_hold_hours": round(sum(holds) / len(holds), 1) if holds else None,
+        "expectancy": round(sum(pnls) / n, 2) if n else 0.0,
+        "avg_win": round(sum(wins) / len(wins), 2) if wins else 0.0,
+        "avg_loss": round(sum(losses) / len(losses), 2) if losses else 0.0,
+        "max_consecutive_losses": mc,
+        "total_fees": round(total_fees, 2),
+        "fee_drag_pct": round(total_fees / start_capital * 100, 2) if start_capital else 0.0,
+        "elapsed_days": round(elapsed_days, 1),
+    }
+
+
 def _finite(x: float) -> float | None:
     return x if isinstance(x, (int, float)) and math.isfinite(x) else None
 
@@ -112,13 +171,18 @@ def run_and_persist(
 ) -> tuple[str, Metrics]:
     """Run the backtest on stored candles and persist run + trades. Returns
     (backtest_run_id, metrics)."""
-    symbol_id, df = load_ohlcv(conn, cfg.symbol, cfg.timeframe)
+    symbol_id, df = load_window(conn, cfg.symbol, cfg.timeframe, cfg.bars())
     target = RULES[cfg.rule](df, cfg.params)
     result = run_backtest(
         df, target, start_capital=cfg.start_capital,
         fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps,
     )
     metrics = compute_metrics(result, cfg.timeframe)
+
+    # Buy & Hold benchmark over the same data + window
+    bh = run_backtest(df, st.buy_and_hold(df), start_capital=cfg.start_capital,
+                      fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps)
+    bh_metrics = compute_metrics(bh, cfg.timeframe)
 
     metrics_json = {
         "total_return_pct": _finite(metrics.total_return_pct),
@@ -130,6 +194,10 @@ def run_and_persist(
         "profit_factor": _finite(metrics.profit_factor),
         "num_trades": metrics.num_trades,
         "time_in_market_pct": _finite(metrics.time_in_market_pct),
+        **_intraday_metrics(result, cfg.start_capital),
+        "benchmark_return_pct": _finite(bh_metrics.total_return_pct),
+        "beats_buy_hold": bool(metrics.total_return_pct > bh_metrics.total_return_pct),
+        "benchmark_curve": _equity_curve(bh.equity, max_points=300),
     }
 
     with conn.cursor() as cur:

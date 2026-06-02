@@ -73,6 +73,17 @@ export default function BacktestPage() {
               </p>
             </div>
 
+            {/* vs Buy & Hold */}
+            {m?.benchmark_return_pct !== undefined && m?.benchmark_return_pct !== null && (
+              <div className="rounded-xl border border-neutral-800 bg-neutral-900/40 px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="text-sm text-neutral-400">Strategy <span className={`font-semibold ${signClass(m?.total_return_pct)}`}>{pct(m?.total_return_pct)}</span></span>
+                <span className="text-sm text-neutral-400">Buy &amp; Hold <span className={`font-semibold ${signClass(m?.benchmark_return_pct)}`}>{pct(m?.benchmark_return_pct)}</span></span>
+                <span className={`text-sm font-semibold ${m?.beats_buy_hold ? "text-emerald-400" : "text-amber-400"}`}>
+                  {m?.beats_buy_hold ? "✓ Beats holding" : "✕ Worse than holding"}
+                </span>
+              </div>
+            )}
+
             {/* Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Metric label="Total return" value={pct(m?.total_return_pct)} cls={signClass(m?.total_return_pct)} />
@@ -85,6 +96,20 @@ export default function BacktestPage() {
               <Metric label="Time in market" value={pct(m?.time_in_market_pct, 0)} />
             </div>
 
+            {/* Intraday / risk metrics */}
+            {m?.trades_per_day !== undefined && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <Metric label="Trades / day" value={num(m?.trades_per_day)} />
+                <Metric label="Avg hold" value={m?.avg_hold_hours != null ? `${num(m?.avg_hold_hours, 1)}h` : "—"} />
+                <Metric label="Expectancy / trade" value={money(m?.expectancy)} cls={signClass(m?.expectancy)} />
+                <Metric label="Max consec. losses" value={String(m?.max_consecutive_losses ?? "—")} cls="text-amber-400" />
+                <Metric label="Avg win" value={money(m?.avg_win)} cls="text-emerald-400" />
+                <Metric label="Avg loss" value={money(m?.avg_loss)} cls="text-red-400" />
+                <Metric label="Total fees" value={money(m?.total_fees)} cls="text-red-400" />
+                <Metric label="Fee drag" value={pct(m?.fee_drag_pct)} cls="text-red-400" />
+              </div>
+            )}
+
             {/* Equity curve */}
             <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
               <h2 className="text-sm font-medium text-neutral-300 mb-3 flex items-center gap-2">
@@ -94,10 +119,10 @@ export default function BacktestPage() {
                   text="Your simulated account value over time. The dashed line is your starting capital — above it means profit. Flat stretches are when the strategy was in cash (no position). Net of trading fees and slippage."
                 />
               </h2>
-              <EquityChart points={detail.equity_curve} startCapital={startCapital} />
+              <EquityChart points={detail.equity_curve} startCapital={startCapital} benchmark={m?.benchmark_curve} />
               <p className="text-xs text-neutral-600 mt-2">
-                Dashed line = starting capital. Net of {String(detail.config?.fee_bps ?? "?")}bps fees
-                + {String(detail.config?.slippage_bps ?? "?")}bps slippage per side.
+                Solid = strategy · grey dashed = Buy &amp; Hold · flat dashed = starting capital.
+                Net of {String(detail.config?.fee_bps ?? "?")}bps fees + {String(detail.config?.slippage_bps ?? "?")}bps slippage per side.
               </p>
             </section>
 

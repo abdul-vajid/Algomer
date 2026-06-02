@@ -25,6 +25,8 @@ export default function DashboardPage() {
 
   // form state
   const [symbol, setSymbol] = useState("BTC/USDT");
+  const [timeframe, setTimeframe] = useState("1d");
+  const [lookback, setLookback] = useState(0); // 0 = default window
   const [rule, setRule] = useState<RuleValue>("ema_crossover");
   const [fast, setFast] = useState(9);
   const [slow, setSlow] = useState(21);
@@ -76,10 +78,11 @@ export default function DashboardPage() {
         method: "POST",
         body: JSON.stringify({
           symbol,
-          timeframe: "1d",
+          timeframe,
           rule,
           params: params(),
           start_capital: capital,
+          lookback_days: lookback,
         }),
       });
       await loadRuns();
@@ -108,7 +111,7 @@ export default function DashboardPage() {
             New backtest
             <InfoButton
               title="How backtesting works"
-              text="Pick a symbol, a strategy, and its settings, then 'Run backtest'. Algomer replays that strategy over ~3 years of real daily candles — buying/selling on the rule's signals, charging realistic fees + slippage — and shows how your starting capital would have grown. It's a what-if on history, not a live trade."
+              text="Pick a symbol, timeframe (5m–1d for intraday or swing), period, and strategy, then 'Run backtest'. Algomer replays the rule over real candles — buying/selling on its signals, charging realistic fees + slippage — and shows how your capital would have grown vs simply holding. It's a what-if on history, not a live trade."
             />
           </h2>
           <form onSubmit={runBacktest} className="flex flex-wrap items-end gap-3">
@@ -117,6 +120,22 @@ export default function DashboardPage() {
                 {symbols.map((s) => (
                   <option key={s.canonical} value={s.canonical}>{s.canonical}</option>
                 ))}
+              </select>
+            </Field>
+
+            <Field label="Timeframe">
+              <select value={timeframe} onChange={(e) => setTimeframe(e.target.value)} className={inputCls}>
+                {["5m", "15m", "1h", "4h", "1d"].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </Field>
+
+            <Field label="Period">
+              <select value={lookback} onChange={(e) => setLookback(+e.target.value)} className={inputCls}>
+                <option value={0}>Max</option>
+                <option value={7}>7 days</option>
+                <option value={30}>30 days</option>
+                <option value={90}>90 days</option>
+                <option value={180}>180 days</option>
               </select>
             </Field>
 
