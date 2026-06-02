@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { TradingChart } from "@/components/TradingChart";
 import { InfoButton } from "@/components/InfoButton";
+import { Watchlist } from "@/components/Watchlist";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { CandleOut, PriceOut } from "@/lib/types";
@@ -166,36 +167,7 @@ export default function MarketsPage() {
         {/* content fills remaining height */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-4">
           {/* Left: scrollable watchlist with fixed height */}
-          <aside className="flex flex-col min-h-0 rounded-xl border border-neutral-800 bg-neutral-900/40 overflow-hidden">
-            <div className="px-3 py-2 text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-800 shrink-0">
-              Watchlist
-            </div>
-            <ul className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-              {prices.map((p) => {
-                const sel = p.symbol === symbol;
-                const pUp = p.change_pct_24h >= 0;
-                return (
-                  <li key={p.symbol}>
-                    <button
-                      onClick={() => setSymbol(p.symbol)}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition border-l-2 ${
-                        sel ? "bg-neutral-800/60 border-emerald-400" : "border-transparent hover:bg-neutral-800/30"
-                      }`}
-                    >
-                      <div>
-                        <div className="text-sm font-medium">{p.symbol.replace("/USDT", "")}</div>
-                        <div className="text-xs text-neutral-500 tabular-nums">{fmtPrice(p.price)}</div>
-                      </div>
-                      <div className={`text-xs font-medium tabular-nums ${pUp ? "text-emerald-400" : "text-red-400"}`}>
-                        {pUp ? "▲" : "▼"} {Math.abs(p.change_pct_24h).toFixed(2)}%
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-              {prices.length === 0 && <li className="px-3 py-4 text-sm text-neutral-500">Loading coins…</li>}
-            </ul>
-          </aside>
+          <Watchlist prices={prices} selected={symbol} onSelect={setSymbol} />
 
           {/* Right: chart panel fills height */}
           <section className="flex flex-col min-h-0 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
