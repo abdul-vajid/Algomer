@@ -31,10 +31,18 @@ class Trade:
     exit_time: pd.Timestamp
     entry_equity: float
     exit_equity: float
+    entry_price: float   # close of the bar the entry decision was made on
+    exit_price: float    # close of the last bar the position was held
+    qty: float           # units of the base asset (all-in long/flat)
+    fees: float          # modelled fee + slippage over the round trip
 
     @property
     def ret(self) -> float:
         return self.exit_equity / self.entry_equity - 1.0
+
+    @property
+    def pnl(self) -> float:
+        return self.exit_equity - self.entry_equity
 
 
 @dataclass
@@ -72,8 +80,30 @@ def run_backtest(
     net_ret = gross_ret - cost
     equity = (1.0 + net_ret).cumprod() * start_capital
 
-    # Reconstruct per-trade ledger from entry/exit transitions.
+    # Reconstruct per-trade ledger from entry/exit transitions. A position
+    # held during bar e earns the return from close[e-1]->close[e], so the
+    # entry execution reference is close[e-1]; the exit reference is the close
+    # of the last bar actually held. This keeps price/qty/pnl consistent with
+    # the equity curve (FR-BT-006).
     times = df["open_time"].reset_index(drop=True)
+
+    def _make(entry_idx: int, last_held_idx: int, exit_idx: int) -> Trade:
+        entry_eq = equity.iloc[entry_idx - 1] if entry_idx > 0 else start_capital
+        entry_price = close.iloc[entry_idx - 1] if entry_idx > 0 else close.iloc[entry_idx]
+        exit_price = close.iloc[last_held_idx]
+        qty = entry_eq / entry_price if entry_price else 0.0
+        fees = (entry_eq + qty * exit_price) * cost_rate
+        return Trade(
+            entry_time=times.iloc[entry_idx],
+            exit_time=times.iloc[exit_idx],
+            entry_equity=float(entry_eq),
+            exit_equity=float(equity.iloc[exit_idx]),
+            entry_price=float(entry_price),
+            exit_price=float(exit_price),
+            qty=float(qty),
+            fees=float(fees),
+        )
+
     trades: list[Trade] = []
     prev = 0.0
     entry_idx: int | None = None
@@ -81,18 +111,13 @@ def run_backtest(
         cur = pos_held.iloc[i]
         if prev == 0.0 and cur == 1.0:        # entered this bar
             entry_idx = i
-        elif prev == 1.0 and cur == 0.0 and entry_idx is not None:  # exited
-            entry_eq = equity.iloc[entry_idx - 1] if entry_idx > 0 else start_capital
-            trades.append(
-                Trade(times.iloc[entry_idx], times.iloc[i], entry_eq, equity.iloc[i])
-            )
+        elif prev == 1.0 and cur == 0.0 and entry_idx is not None:  # exited at i
+            trades.append(_make(entry_idx, i - 1, i))  # last held bar = i-1
             entry_idx = None
         prev = cur
     if entry_idx is not None:  # position still open at end of data
-        entry_eq = equity.iloc[entry_idx - 1] if entry_idx > 0 else start_capital
-        trades.append(
-            Trade(times.iloc[entry_idx], times.iloc[-1], entry_eq, equity.iloc[-1])
-        )
+        last = len(pos_held) - 1
+        trades.append(_make(entry_idx, last, last))
 
     equity.index = df["open_time"].values
     net_ret.index = df["open_time"].values

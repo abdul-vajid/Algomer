@@ -22,6 +22,20 @@ def env(key: str, default: str | None = None) -> str | None:
     return dotenv_values(ROOT / ".env").get(key, default)
 
 
+def supabase_url() -> str:
+    url = env("SUPABASE_URL") or env("NEXT_PUBLIC_SUPABASE_URL")
+    if not url:
+        raise SystemExit("SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL not found in .env")
+    return url.rstrip("/")
+
+
+def supabase_secret() -> str:
+    key = env("SUPABASE_SECRET_KEY")
+    if not key:
+        raise SystemExit("SUPABASE_SECRET_KEY not found in .env")
+    return key
+
+
 def conn_kwargs() -> dict:
     url = env("DATABASE_URL")
     if not url:

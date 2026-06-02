@@ -1,0 +1,173 @@
+"""Backtest service: Supabase OHLCV -> validated engine -> persisted results.
+
+Reuses the engine validated in research/edge_study (single source of truth for
+the return/equity math, incl. the no-lookahead guarantee) and adds:
+  * loading candles from the Supabase `ohlcv` table,
+  * a strategy resolver mapping a config to a target-position function,
+  * a persistable trade ledger derived from the engine's equity segments,
+  * writing a backtest_runs row + trades rows (FR-BT-002/006/009).
+
+Trade-level price/qty are derived under the engine's long/flat, all-in model:
+entry/exit prices are the close at the entry/exit bar, qty = equity/price, and
+pnl comes straight from the equity curve — so the ledger always reconciles to
+the authoritative metrics.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import pandas as pd
+import psycopg
+from psycopg.types.json import Jsonb
+
+from research.edge_study import strategies as st
+from research.edge_study.backtest import run_backtest
+from research.edge_study.metrics import Metrics, compute_metrics
+
+# Strategy resolver: rule name + params -> target-position Series.
+RULES = {
+    "buy_and_hold": lambda df, p: st.buy_and_hold(df),
+    "ema_crossover": lambda df, p: st.ema_crossover(
+        df, int(p.get("fast", 20)), int(p.get("slow", 50))
+    ),
+    "macd_crossover": lambda df, p: st.macd_crossover(
+        df, int(p.get("fast", 12)), int(p.get("slow", 26)), int(p.get("signal", 9))
+    ),
+    "rsi_reversion": lambda df, p: st.rsi_reversion(
+        df, int(p.get("period", 14)),
+        float(p.get("oversold", 30)), float(p.get("overbought", 70)),
+    ),
+}
+
+
+@dataclass
+class BacktestConfig:
+    symbol: str            # canonical, e.g. 'BTC/USDT'
+    timeframe: str = "1d"
+    rule: str = "ema_crossover"
+    params: dict | None = None
+    start_capital: float = 10_000.0
+    fee_bps: float = 10.0
+    slippage_bps: float = 5.0
+
+    def __post_init__(self):
+        self.params = self.params or {}
+        if self.rule not in RULES:
+            raise ValueError(f"Unknown rule '{self.rule}'. Known: {list(RULES)}")
+
+    def snapshot(self) -> dict:
+        return {
+            "symbol": self.symbol, "timeframe": self.timeframe,
+            "rule": self.rule, "params": self.params,
+            "start_capital": self.start_capital,
+            "fee_bps": self.fee_bps, "slippage_bps": self.slippage_bps,
+        }
+
+
+def load_ohlcv(conn: psycopg.Connection, symbol: str, timeframe: str) -> tuple[int, pd.DataFrame]:
+    """Return (symbol_id, DataFrame) for the stored candles, ascending by time."""
+    sid_row = conn.execute(
+        "select id from symbols where canonical = %s", (symbol,)
+    ).fetchone()
+    if not sid_row:
+        raise ValueError(f"Symbol not seeded: {symbol}")
+    symbol_id = sid_row[0]
+
+    rows = conn.execute(
+        """
+        select open_time, open, high, low, close, volume
+        from ohlcv where symbol_id = %s and timeframe = %s
+        order by open_time asc
+        """,
+        (symbol_id, timeframe),
+    ).fetchall()
+    if not rows:
+        raise ValueError(f"No OHLCV for {symbol} {timeframe} — ingest it first.")
+
+    df = pd.DataFrame(
+        rows, columns=["open_time", "open", "high", "low", "close", "volume"]
+    )
+    df["open_time"] = pd.to_datetime(df["open_time"], utc=True)
+    for c in ["open", "high", "low", "close", "volume"]:
+        df[c] = df[c].astype(float)
+    return symbol_id, df
+
+
+def _finite(x: float) -> float | None:
+    return x if isinstance(x, (int, float)) and math.isfinite(x) else None
+
+
+def _equity_curve(equity: pd.Series, max_points: int = 2000) -> list[dict]:
+    step = max(1, len(equity) // max_points)
+    pts = equity.iloc[::step]
+    return [{"t": pd.Timestamp(t).isoformat(), "equity": float(v)}
+            for t, v in pts.items()]
+
+
+def run_and_persist(
+    conn: psycopg.Connection, user_id: str, cfg: BacktestConfig,
+    strategy_id: str | None = None,
+) -> tuple[str, Metrics]:
+    """Run the backtest on stored candles and persist run + trades. Returns
+    (backtest_run_id, metrics)."""
+    symbol_id, df = load_ohlcv(conn, cfg.symbol, cfg.timeframe)
+    target = RULES[cfg.rule](df, cfg.params)
+    result = run_backtest(
+        df, target, start_capital=cfg.start_capital,
+        fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps,
+    )
+    metrics = compute_metrics(result, cfg.timeframe)
+
+    metrics_json = {
+        "total_return_pct": _finite(metrics.total_return_pct),
+        "net_profit": _finite(metrics.net_profit),
+        "cagr_pct": _finite(metrics.cagr_pct),
+        "sharpe": _finite(metrics.sharpe),
+        "max_drawdown_pct": _finite(metrics.max_drawdown_pct),
+        "win_rate_pct": _finite(metrics.win_rate_pct),
+        "profit_factor": _finite(metrics.profit_factor),
+        "num_trades": metrics.num_trades,
+        "time_in_market_pct": _finite(metrics.time_in_market_pct),
+    }
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            insert into backtest_runs
+                (user_id, strategy_id, strategy_version, config_snapshot,
+                 range_start, range_end, start_capital, fee_bps, slippage_bps,
+                 status, metrics, equity_curve, completed_at)
+            values (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'done', %s, %s, now())
+            returning id
+            """,
+            (
+                user_id, strategy_id, None, Jsonb(cfg.snapshot()),
+                df["open_time"].iloc[0], df["open_time"].iloc[-1],
+                cfg.start_capital, cfg.fee_bps, cfg.slippage_bps,
+                Jsonb(metrics_json), Jsonb(_equity_curve(result.equity)),
+            ),
+        )
+        run_id = cur.fetchone()[0]
+
+        trade_rows = []
+        for t in result.trades:
+            trade_rows.append((
+                "backtest", run_id, user_id, strategy_id, symbol_id, "buy",
+                t.entry_time, t.entry_price, t.exit_time, t.exit_price, t.qty,
+                t.fees, t.pnl, "signal",
+            ))
+        if trade_rows:
+            cur.executemany(
+                """
+                insert into trades
+                    (account_kind, source_id, user_id, strategy_id, symbol_id,
+                     side, entry_time, entry_price, exit_time, exit_price, qty,
+                     fees, pnl, exit_reason)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                trade_rows,
+            )
+    conn.commit()
+    return str(run_id), metrics
