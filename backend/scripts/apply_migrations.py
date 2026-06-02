@@ -14,46 +14,13 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from urllib.parse import unquote
 
 import psycopg
-from dotenv import dotenv_values
+
+from backend.app.core.db import conn_kwargs
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
-
-
-def _conn_kwargs() -> dict:
-    """Parse DATABASE_URL into psycopg kwargs.
-
-    Tolerant of un-encoded special characters in the password (e.g. '@'),
-    which break naive URL parsing. Never logs the password.
-    """
-    url = dotenv_values(ROOT / ".env").get("DATABASE_URL")
-    if not url:
-        sys.exit("DATABASE_URL not found in .env")
-    for scheme in ("postgresql://", "postgres://"):
-        if url.startswith(scheme):
-            rest = url[len(scheme):]
-            break
-    else:
-        sys.exit("DATABASE_URL must start with postgresql://")
-
-    netloc, _, path_q = rest.partition("/")
-    dbname = (path_q.split("?")[0] or "postgres")
-    userinfo, sep, hostport = netloc.rpartition("@")  # last '@' = host boundary
-    if not sep:
-        sys.exit("DATABASE_URL missing credentials")
-    user, _, password = userinfo.partition(":")
-    host, _, port = hostport.partition(":")
-    return {
-        "host": host,
-        "port": int(port or 5432),
-        "user": unquote(user),
-        "password": unquote(password),
-        "dbname": dbname or "postgres",
-        "sslmode": "require",
-    }
 
 
 def _ensure_tracking(conn: psycopg.Connection) -> set[str]:
@@ -79,7 +46,7 @@ def main() -> None:
     if not files:
         sys.exit(f"No migrations in {MIGRATIONS_DIR}")
 
-    with psycopg.connect(**_conn_kwargs(), autocommit=False) as conn:
+    with psycopg.connect(**conn_kwargs(), autocommit=False) as conn:
         applied = _ensure_tracking(conn)
 
         for f in files:

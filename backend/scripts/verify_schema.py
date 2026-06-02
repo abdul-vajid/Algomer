@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from backend.scripts.apply_migrations import _conn_kwargs
-
 import psycopg
+
+from backend.app.core.db import conn_kwargs
 
 EXPECTED_TABLES = {
     "profiles", "symbols", "ohlcv", "strategies", "strategy_versions",
@@ -14,7 +14,7 @@ EXPECTED_TABLES = {
 
 
 def main() -> None:
-    with psycopg.connect(**_conn_kwargs()) as conn:
+    with psycopg.connect(**conn_kwargs()) as conn:
         rows = conn.execute(
             """
             select tablename, rowsecurity
