@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Nav } from "@/components/Nav";
 import { EquityChart } from "@/components/EquityChart";
+import { InfoButton } from "@/components/InfoButton";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { pct, num, money, date, signClass } from "@/lib/format";
@@ -59,9 +60,13 @@ export default function BacktestPage() {
         {detail && (
           <>
             <div>
-              <h1 className="text-xl font-semibold">
+              <h1 className="text-xl font-semibold flex items-center gap-2">
                 {detail.symbol}{" "}
                 <span className="text-neutral-500 font-normal">· {detail.rule}</span>
+                <InfoButton
+                  title="Reading these metrics"
+                  text="Total return / CAGR = how much (and annualised) your capital grew. Sharpe = risk-adjusted return. Max drawdown = worst dip. Win rate = % of trades that profited; Profit factor = gross wins ÷ gross losses (>1 is profitable). Trend strategies often have a low win rate but high profit factor — a few big winners carry many small losers."
+                />
               </h1>
               <p className="text-sm text-neutral-500">
                 {JSON.stringify(detail.config?.params ?? {})} · run {date(detail.created_at)}
@@ -82,7 +87,13 @@ export default function BacktestPage() {
 
             {/* Equity curve */}
             <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
-              <h2 className="text-sm font-medium text-neutral-300 mb-3">Equity curve</h2>
+              <h2 className="text-sm font-medium text-neutral-300 mb-3 flex items-center gap-2">
+                Equity curve
+                <InfoButton
+                  title="Equity curve"
+                  text="Your simulated account value over time. The dashed line is your starting capital — above it means profit. Flat stretches are when the strategy was in cash (no position). Net of trading fees and slippage."
+                />
+              </h2>
               <EquityChart points={detail.equity_curve} startCapital={startCapital} />
               <p className="text-xs text-neutral-600 mt-2">
                 Dashed line = starting capital. Net of {String(detail.config?.fee_bps ?? "?")}bps fees
@@ -92,8 +103,12 @@ export default function BacktestPage() {
 
             {/* Trades */}
             <section>
-              <h2 className="text-sm font-medium text-neutral-300 mb-3">
+              <h2 className="text-sm font-medium text-neutral-300 mb-3 flex items-center gap-2">
                 Trades <span className="text-neutral-600">({trades.length})</span>
+                <InfoButton
+                  title="Trade ledger"
+                  text="Every round trip the strategy took: when it entered and exited, the prices, position size, fees, and the resulting profit/loss. Green P&L = winner, red = loser. The sum of all P&L equals the backtest's net profit."
+                />
               </h2>
               <div className="overflow-x-auto rounded-xl border border-neutral-800">
                 <table className="w-full text-sm">

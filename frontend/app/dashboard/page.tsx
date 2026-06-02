@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
+import { InfoButton } from "@/components/InfoButton";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { pct, num, date, signClass } from "@/lib/format";
@@ -103,7 +104,13 @@ export default function DashboardPage() {
       <main className="mx-auto max-w-5xl px-4 py-8 space-y-8">
         {/* New backtest */}
         <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
-          <h2 className="text-sm font-medium text-neutral-300 mb-4">New backtest</h2>
+          <h2 className="text-sm font-medium text-neutral-300 mb-4 flex items-center gap-2">
+            New backtest
+            <InfoButton
+              title="How backtesting works"
+              text="Pick a symbol, a strategy, and its settings, then 'Run backtest'. Algomer replays that strategy over ~3 years of real daily candles — buying/selling on the rule's signals, charging realistic fees + slippage — and shows how your starting capital would have grown. It's a what-if on history, not a live trade."
+            />
+          </h2>
           <form onSubmit={runBacktest} className="flex flex-wrap items-end gap-3">
             <Field label="Symbol">
               <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className={inputCls}>
@@ -163,7 +170,13 @@ export default function DashboardPage() {
 
         {/* Runs */}
         <section>
-          <h2 className="text-sm font-medium text-neutral-300 mb-3">Your backtests</h2>
+          <h2 className="text-sm font-medium text-neutral-300 mb-3 flex items-center gap-2">
+            Your backtests
+            <InfoButton
+              title="Reading the table"
+              text="Return = total % gain over the period. Sharpe = risk-adjusted return (higher is a smoother ride). Max DD = worst peak-to-valley drop. Trades = number of round trips. Click any row to open its equity curve and trade ledger. Tip: compare against the 'Buy & Hold' strategy."
+            />
+          </h2>
           {loading ? (
             <p className="text-sm text-neutral-500">Loading…</p>
           ) : runs.length === 0 ? (

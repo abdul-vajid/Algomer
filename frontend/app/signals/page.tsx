@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
+import { InfoButton } from "@/components/InfoButton";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { date } from "@/lib/format";
@@ -59,7 +60,13 @@ export default function SignalsPage() {
       <Nav />
       <main className="mx-auto max-w-5xl px-4 py-8 space-y-8">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg font-semibold">Signals</h1>
+          <h1 className="text-lg font-semibold flex items-center gap-2">
+            Signals
+            <InfoButton
+              title="What are signals?"
+              text="Each rule (EMA, MACD, RSI, Volume) reads the latest closed daily candle and gives its current stance: BUY, SELL, or HOLD. Confidence (0–100) is how strongly the rule leans that way — it is a conviction score, NOT a probability of profit. These are indicators, not advice."
+            />
+          </h1>
           <select
             value={symbol}
             onChange={(e) => setSymbol(e.target.value)}

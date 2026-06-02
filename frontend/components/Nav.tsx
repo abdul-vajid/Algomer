@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { useUser } from "@/lib/useUser";
+import { InfoButton } from "@/components/InfoButton";
 
 export function Nav() {
   const user = useUser();
@@ -41,6 +42,11 @@ export function Nav() {
         </div>
         {user && (
           <div className="flex items-center gap-4 text-sm text-neutral-400">
+            <InfoButton
+              align="right"
+              title="How Algomer works"
+              text="Markets: live prices + charts (real Binance data, polled). Signals: rule-based BUY/SELL/HOLD readings with confidence. Backtests: replay a strategy over 3 years of history to see how it would have performed, with an equity curve and trade ledger. No real-money trading — everything here is research and simulation."
+            />
             <span className="hidden sm:inline">{user.email}</span>
             <button
               onClick={signOut}
