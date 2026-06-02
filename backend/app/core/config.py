@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,8 +19,17 @@ class Settings(BaseSettings):
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    supabase_url: str = Field(..., alias="SUPABASE_URL")
-    supabase_publishable_key: str = Field(..., alias="SUPABASE_PUBLISHABLE_KEY")
+    # URL + publishable key are browser-safe, so the Next.js `NEXT_PUBLIC_`
+    # names are accepted (one shared .env). The secret key must stay unprefixed.
+    supabase_url: str = Field(
+        ..., validation_alias=AliasChoices("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL")
+    )
+    supabase_publishable_key: str = Field(
+        ...,
+        validation_alias=AliasChoices(
+            "SUPABASE_PUBLISHABLE_KEY", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+        ),
+    )
     supabase_secret_key: str = Field(..., alias="SUPABASE_SECRET_KEY")
     database_url: str = Field(..., alias="DATABASE_URL")
 
