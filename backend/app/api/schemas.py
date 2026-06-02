@@ -1,0 +1,61 @@
+"""Request/response models for the API."""
+
+from __future__ import annotations
+
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+Rule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion"]
+
+
+class BacktestRequest(BaseModel):
+    symbol: str = Field(..., examples=["BTC/USDT"])
+    timeframe: str = "1d"
+    rule: Rule = "ema_crossover"
+    params: dict[str, Any] = Field(default_factory=dict, examples=[{"fast": 9, "slow": 21}])
+    start_capital: float = Field(10_000.0, gt=0)
+    fee_bps: float = Field(10.0, ge=0)
+    slippage_bps: float = Field(5.0, ge=0)
+
+
+class BacktestSummary(BaseModel):
+    id: str
+    symbol: Optional[str]
+    rule: Optional[str]
+    status: str
+    metrics: Optional[dict[str, Any]]
+    created_at: str
+
+
+class BacktestDetail(BacktestSummary):
+    config: dict[str, Any]
+    equity_curve: list[dict[str, Any]]
+
+
+class TradeOut(BaseModel):
+    side: str
+    entry_time: str
+    entry_price: float
+    exit_time: Optional[str]
+    exit_price: Optional[float]
+    qty: float
+    fees: float
+    pnl: Optional[float]
+    exit_reason: Optional[str]
+
+
+class SymbolOut(BaseModel):
+    canonical: str
+    base: str
+    quote: str
+    active: bool
+
+
+class CandleOut(BaseModel):
+    open_time: str
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float

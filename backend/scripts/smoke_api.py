@@ -1,0 +1,91 @@
+"""End-to-end smoke test of the API using FastAPI's in-process TestClient.
+
+Signs in the demo user for a real Supabase access token, then exercises the
+endpoints — including verifying that auth is actually enforced.
+
+    python -m backend.scripts.smoke_api
+"""
+
+from __future__ import annotations
+
+import sys
+
+import requests
+from fastapi.testclient import TestClient
+
+from backend.app.core.db import env, supabase_url
+from backend.app.main import app
+from backend.app.services.auth_admin import get_or_create_user
+
+DEMO_EMAIL = "demo@algomer.app"
+DEMO_PASSWORD = "Algomer-demo-0001"
+
+
+def _get_token() -> str:
+    get_or_create_user(DEMO_EMAIL, DEMO_PASSWORD)  # ensure exists
+    apikey = env("SUPABASE_PUBLISHABLE_KEY") or env("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+    r = requests.post(
+        f"{supabase_url()}/auth/v1/token",
+        params={"grant_type": "password"},
+        headers={"apikey": apikey, "Content-Type": "application/json"},
+        json={"email": DEMO_EMAIL, "password": DEMO_PASSWORD},
+        timeout=15,
+    )
+    if r.status_code != 200:
+        sys.exit(f"Could not sign in demo user: {r.status_code} {r.text[:200]}")
+    return r.json()["access_token"]
+
+
+def main() -> None:
+    client = TestClient(app)
+    checks: list[tuple[str, bool, str]] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        checks.append((name, ok, detail))
+        print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f" — {detail}" if detail else ""))
+
+    print("Health:")
+    r = client.get("/healthz"); check("GET /healthz", r.status_code == 200)
+    r = client.get("/readyz")
+    check("GET /readyz db ok", r.status_code == 200 and r.json().get("db") == "ok", r.json().get("status", ""))
+
+    print("\nAuth enforcement:")
+    r = client.get("/api/v1/market/symbols")
+    check("symbols without token -> 401", r.status_code == 401)
+    r = client.get("/api/v1/market/symbols", headers={"Authorization": "Bearer not-a-real-token"})
+    check("symbols with bad token -> 401", r.status_code == 401)
+
+    token = _get_token()
+    H = {"Authorization": f"Bearer {token}"}
+    print("\nAuthenticated:")
+    r = client.get("/api/v1/market/symbols", headers=H)
+    check("list symbols", r.status_code == 200 and len(r.json()) >= 1, f"{len(r.json())} symbols")
+    r = client.get("/api/v1/market/ohlcv", params={"symbol": "BTC/USDT", "limit": 10}, headers=H)
+    check("get ohlcv", r.status_code == 200 and len(r.json()) == 10)
+
+    r = client.post(
+        "/api/v1/backtests",
+        headers=H,
+        json={"symbol": "SOL/USDT", "rule": "macd_crossover"},
+    )
+    ok = r.status_code == 201 and r.json().get("metrics")
+    run_id = r.json().get("id") if ok else None
+    check("create backtest", bool(ok), f"id={run_id} ret={r.json().get('metrics',{}).get('total_return_pct') if ok else r.text[:120]}")
+
+    if run_id:
+        r = client.get("/api/v1/backtests", headers=H)
+        check("list backtests", r.status_code == 200 and any(b["id"] == run_id for b in r.json()))
+        r = client.get(f"/api/v1/backtests/{run_id}", headers=H)
+        check("get detail + equity", r.status_code == 200 and len(r.json().get("equity_curve", [])) > 0,
+              f"{len(r.json().get('equity_curve', []))} equity points")
+        r = client.get(f"/api/v1/backtests/{run_id}/trades", headers=H)
+        check("get trades", r.status_code == 200, f"{len(r.json())} trades")
+
+    failed = [c for c in checks if not c[1]]
+    print(f"\n{'ALL PASSED' if not failed else f'{len(failed)} FAILED'} "
+          f"({len(checks)-len(failed)}/{len(checks)})")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
