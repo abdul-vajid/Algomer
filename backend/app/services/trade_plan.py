@@ -107,6 +107,110 @@ def _mood(df: pd.DataFrame) -> dict:
     return {"score": score, "label": label, "advice": advice, "rsi": round(rsi, 1)}
 
 
+def _confluence(df: pd.DataFrame, direction: str) -> dict:
+    """Score how many indicators agree with the proposed direction."""
+    close = df["close"]
+    price = float(close.iloc[-1])
+    e20 = float(ind.ema(close, 20).iloc[-1])
+    e50 = float(ind.ema(close, 50).iloc[-1]) if len(close) >= 50 else float(close.mean())
+    sma50 = float(ind.sma(close, 50).iloc[-1]) if len(close) >= 50 else float(close.mean())
+    m = ind.macd(close)
+    macd_line, sig = float(m["macd"].iloc[-1]), float(m["signal"].iloc[-1])
+    r = float(ind.rsi(close, 14).iloc[-1])
+    look = min(10, len(close) - 1)
+    roc = (price / float(close.iloc[-1 - look]) - 1) if look > 0 else 0.0
+    vnow = float(df["volume"].iloc[-1])
+    vavg = float(df["volume"].rolling(20).mean().iloc[-1]) if len(df) >= 20 else vnow
+    last_up = float(df["close"].iloc[-1]) >= float(df["open"].iloc[-1])
+
+    items: list[dict] = []
+
+    def add(name: str, signal: str, reading: str):
+        agree = None if signal == "neutral" else (
+            (signal == "bullish" and direction == "long") or (signal == "bearish" and direction == "short")
+        )
+        items.append({"name": name, "signal": signal, "reading": reading, "agree": agree})
+
+    add("Trend (EMA 20/50)", "bullish" if e20 > e50 else "bearish",
+        f"EMA20 {'above' if e20 > e50 else 'below'} EMA50")
+    add("Price vs 50-MA", "bullish" if price > sma50 else "bearish",
+        f"price {'above' if price > sma50 else 'below'} the 50-period average")
+    add("MACD", "bullish" if macd_line > sig else "bearish",
+        f"MACD line {'above' if macd_line > sig else 'below'} signal")
+    rsi_sig = "bullish" if r >= 55 else "bearish" if r <= 45 else "neutral"
+    rsi_extra = " (overbought)" if r > 70 else " (oversold)" if r < 30 else ""
+    add("RSI (14)", rsi_sig, f"RSI {r:.0f}{rsi_extra}")
+    add("Momentum (10-bar)", "bullish" if roc > 0.002 else "bearish" if roc < -0.002 else "neutral",
+        f"{roc * 100:+.1f}% over last {look} bars")
+    vol_sig = ("bullish" if last_up else "bearish") if vnow > vavg * 1.1 else "neutral"
+    add("Volume", vol_sig, f"{'above' if vnow > vavg else 'below'} 20-bar average")
+
+    relevant = [i for i in items if i["agree"] is not None]
+    agree = sum(1 for i in relevant if i["agree"])
+    total = len(relevant)
+    pct = round(agree / total * 100) if total else 0
+    return {"items": items, "agree": agree, "total": total, "pct": pct}
+
+
+def _price_action(df: pd.DataFrame, price: float, hi_n: float, lo_n: float, change_14: float) -> dict:
+    """Plain-language read of structure, location-in-range, momentum, volume."""
+    swings_hi = [float(df["high"].iloc[i]) for i in range(3, len(df) - 3)
+                 if df["high"].iloc[i] == df["high"].iloc[i - 3:i + 4].max()][-3:]
+    swings_lo = [float(df["low"].iloc[i]) for i in range(3, len(df) - 3)
+                 if df["low"].iloc[i] == df["low"].iloc[i - 3:i + 4].min()][-3:]
+    hh = len(swings_hi) >= 2 and swings_hi[-1] > swings_hi[-2]
+    hl = len(swings_lo) >= 2 and swings_lo[-1] > swings_lo[-2]
+    lh = len(swings_hi) >= 2 and swings_hi[-1] < swings_hi[-2]
+    ll = len(swings_lo) >= 2 and swings_lo[-1] < swings_lo[-2]
+    if hh and hl:
+        structure = "higher highs & higher lows — a healthy uptrend"
+    elif lh and ll:
+        structure = "lower highs & lower lows — a clear downtrend"
+    else:
+        structure = "mixed highs/lows — choppy, no clean trend"
+
+    rng = (price - lo_n) / (hi_n - lo_n) if hi_n > lo_n else 0.5
+    location = ("near the bottom of its recent range (close to support)" if rng < 0.3
+                else "near the top of its recent range (close to resistance)" if rng > 0.7
+                else "mid-range")
+    vnow = float(df["volume"].iloc[-1])
+    vavg = float(df["volume"].rolling(20).mean().iloc[-1]) if len(df) >= 20 else vnow
+    volume = "above-average participation" if vnow > vavg * 1.1 else "below-average (quiet) volume"
+    momentum = f"{change_14:+.1f}% over the last 14 bars"
+    note = (f"Price is {location}; structure shows {structure.split('—')[0].strip()}. "
+            f"Momentum {momentum} on {volume}.")
+    return {"structure": structure, "location": location, "momentum": momentum,
+            "volume": volume, "note": note, "range_pct": round(rng * 100)}
+
+
+def _psychology(direction: str, verdict: str, mood: dict, rr, conf_pct: int) -> list[str]:
+    out: list[str] = []
+    if verdict == "wait":
+        out.append("Doing nothing is a position. The itch to 'just take something' is FOMO — protect your capital and wait for your setup.")
+    if direction == "short" and mood["score"] <= 25:
+        out.append("Shorting into extreme fear risks a violent short-squeeze bounce. Chasing weakness here is how shorts get trapped.")
+    if direction == "long" and mood["score"] >= 75:
+        out.append("Buying into euphoria is how tops trap people. The crowd feels safest right before the turn.")
+    if conf_pct < 60:
+        out.append("Indicators disagree — low-conviction trades are where overtrading and death-by-a-thousand-cuts losses come from.")
+    out.append("Decide your exit (stop AND target) before you enter — emotion makes in-the-moment exits worse than planned ones.")
+    out.append("Leverage multiplies your stress as much as your P&L. If a position keeps you checking your phone, it's too big.")
+    return out[:4]
+
+
+def _hints(direction: str, plan_has_levels: bool, rr) -> list[str]:
+    out = [
+        "Wait for price to reach the entry zone — chasing a move that already ran is the #1 beginner mistake.",
+        "Your stop is where the idea is proven wrong. If it's hit, accept the small loss and move on.",
+        "Size from your stop distance, not a gut feeling — risk ~1% of capital per trade.",
+    ]
+    if rr is not None and rr >= 2:
+        out.append(f"With ~{rr}:1 reward-to-risk, you can be wrong more than half the time and still come out ahead.")
+    if direction == "short":
+        out.append("Shorts can squeeze fast — keep stops tight and don't add to a losing short.")
+    return out[:4]
+
+
 def build_trade_plan(
     conn: psycopg.Connection, symbol: str, timeframe: str = "1h",
     capital: float = 10_000.0, risk_pct: float = 1.0,
@@ -212,11 +316,20 @@ def build_trade_plan(
         conf += min(12, touches * 4)
     conf = max(5, min(95, conf))
 
+    confluence = _confluence(df, direction)
+    price_action = _price_action(df, price, hi_n, lo_n, change_14)
+    psychology = _psychology(direction, det_verdict, mood, rr, confluence["pct"])
+    hints = _hints(direction, entry_zone is not None, rr)
+
     facts = {
         "symbol": symbol, "timeframe": timeframe, "price": round(price, 6),
         "trend": trend, "proposed_direction": direction,
         "entry_zone": entry_zone, "target_zone": target_zone, "stop": stop,
         "risk_reward": rr, "mood": {"score": mood["score"], "label": mood["label"], "rsi": mood["rsi"]},
+        "indicator_confluence": {"agree": confluence["agree"], "total": confluence["total"],
+                                  "items": [{"name": i["name"], "signal": i["signal"], "agree": i["agree"]} for i in confluence["items"]]},
+        "price_action": {"structure": price_action["structure"], "location": price_action["location"],
+                          "momentum": price_action["momentum"], "volume": price_action["volume"]},
         "supports": [{"lo": z["lo"], "hi": z["hi"], "touches": z["touches"]} for z in supports[:3]],
         "resistances": [{"lo": z["lo"], "hi": z["hi"], "touches": z["touches"]} for z in resistances[:3]],
         "recent": {"high_120": round(hi_n, 6), "low_120": round(lo_n, 6),
@@ -250,5 +363,7 @@ def build_trade_plan(
         "position": {"qty": round(qty, 8), "notional": round(notional, 2),
                      "risk_amount": round(risk_amount, 2), "capped": capped},
         "supports": supports[:3], "resistances": resistances[:3],
+        "confluence": confluence, "price_action": price_action,
+        "psychology": psychology, "hints": hints,
         "warnings": warnings,
     }

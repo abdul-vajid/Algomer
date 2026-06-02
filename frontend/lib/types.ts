@@ -159,6 +159,15 @@ export interface TradePlan {
   position: { qty: number; notional: number; risk_amount: number; capped: boolean };
   supports: { lo: number; hi: number; mid: number; touches: number }[];
   resistances: { lo: number; hi: number; mid: number; touches: number }[];
+  confluence: {
+    items: { name: string; signal: "bullish" | "bearish" | "neutral"; reading: string; agree: boolean | null }[];
+    agree: number;
+    total: number;
+    pct: number;
+  };
+  price_action: { structure: string; location: string; momentum: string; volume: string; note: string; range_pct: number };
+  psychology: string[];
+  hints: string[];
   warnings: string[];
 }
 

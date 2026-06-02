@@ -190,6 +190,29 @@ class PlanPosition(BaseModel):
     capped: bool
 
 
+class ConfluenceItem(BaseModel):
+    name: str
+    signal: str               # bullish | bearish | neutral
+    reading: str
+    agree: Optional[bool]      # vs the proposed direction; None = neutral
+
+
+class Confluence(BaseModel):
+    items: list[ConfluenceItem]
+    agree: int
+    total: int
+    pct: int
+
+
+class PriceAction(BaseModel):
+    structure: str
+    location: str
+    momentum: str
+    volume: str
+    note: str
+    range_pct: int
+
+
 class TradePlanOut(BaseModel):
     symbol: str
     timeframe: str
@@ -209,6 +232,10 @@ class TradePlanOut(BaseModel):
     position: PlanPosition
     supports: list[ZoneOut]
     resistances: list[ZoneOut]
+    confluence: Confluence
+    price_action: PriceAction
+    psychology: list[str]
+    hints: list[str]
     warnings: list[str]
 
 

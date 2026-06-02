@@ -31,7 +31,6 @@ export default function PlanPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // take-trade form
   const [margin, setMargin] = useState(100);
   const [leverage, setLeverage] = useState(3);
   const [dir, setDir] = useState<"long" | "short">("long");
@@ -66,7 +65,9 @@ export default function PlanPage() {
     try {
       const out = await apiFetch<Position[]>("/api/v1/positions", {
         method: "POST",
-        body: JSON.stringify({ symbol, direction: dir, margin, leverage, stop: plan.stop, target: plan.target_zone ? (plan.target_zone[0] + plan.target_zone[1]) / 2 : null, plan: { verdict: plan.verdict, confidence: plan.confidence } }),
+        body: JSON.stringify({ symbol, direction: dir, margin, leverage, stop: plan.stop,
+          target: plan.target_zone ? (plan.target_zone[0] + plan.target_zone[1]) / 2 : null,
+          plan: { verdict: plan.verdict, confidence: plan.confidence } }),
       });
       setPositions(out);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not take trade"); }
@@ -89,11 +90,11 @@ export default function PlanPage() {
   return (
     <>
       <Nav />
-      <main className="w-full px-3 sm:px-5 py-4 flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
+      <main className="w-full px-3 sm:px-5 py-4 flex flex-col h-[calc(100vh-7.5rem)] min-h-[560px]">
         <div className="flex items-center justify-between mb-3 shrink-0">
           <h1 className="text-lg font-semibold flex items-center gap-2">
             Trade Plan
-            <InfoButton title="AI Trade Plan" text="An AI analyst reviews the trend, support/resistance, risk-reward and crowd emotion and gives a realistic call: LONG, SHORT, or NO TRADE — and TAKE or WAIT. You can take the trade here (paper money) with an amount and leverage, then exit and see your profit. Educational only, not financial advice." />
+            <InfoButton title="AI Trade Plan" text="An AI analyst weighs trend, support/resistance, indicator confluence, price action and crowd emotion to give a realistic call — LONG, SHORT or NO TRADE, and TAKE or WAIT. It shows which indicators agree/disagree, what price action says, and psychology coaching. Take the trade here in paper money with an amount and leverage, then exit and see profit. Educational only, not advice." />
           </h1>
           <div className="flex rounded-md border border-neutral-700 overflow-hidden">
             {TIMEFRAMES.map((tf) => (
@@ -102,36 +103,59 @@ export default function PlanPage() {
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-4">
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)_340px] gap-4">
           <Watchlist prices={prices} selected={symbol} onSelect={setSymbol} />
 
+          {/* MIDDLE: analysis */}
           <section className="min-h-0 overflow-y-auto no-scrollbar rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
             {error && <p className="text-sm text-red-400 mb-2">{error}</p>}
             {loading && !plan && <p className="text-sm text-neutral-500">AI is analysing the market…</p>}
 
             {plan && (
-              <div className="space-y-5 max-w-3xl">
-                {/* Verdict header */}
-                <div className="flex flex-wrap items-center gap-3">
-                  <div>
-                    <div className="text-sm text-neutral-500">{plan.symbol} · {plan.timeframe} · {f(plan.price)}</div>
-                    <div className="flex items-center gap-2 mt-1">
-                      <span className={`rounded-md border px-2.5 py-1 text-sm font-bold ${dirBadge(plan.direction)}`}>
-                        {plan.direction === "none" ? "NO TRADE" : plan.direction.toUpperCase()}
-                      </span>
-                      <span className={`rounded-md border px-2.5 py-1 text-sm font-semibold ${plan.verdict === "take" ? "text-emerald-400 border-emerald-500/40" : "text-amber-400 border-amber-500/40"}`}>
-                        {plan.verdict.toUpperCase()}
-                      </span>
-                      <span className="text-sm text-neutral-400">confidence {plan.confidence}</span>
-                      {plan.ai_used && <span className="text-[10px] uppercase tracking-wide rounded bg-violet-500/20 text-violet-300 px-1.5 py-0.5">AI</span>}
-                    </div>
+              <div className="space-y-5">
+                <div>
+                  <div className="text-sm text-neutral-500">{plan.symbol} · {plan.timeframe} · {f(plan.price)}</div>
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    <span className={`rounded-md border px-2.5 py-1 text-sm font-bold ${dirBadge(plan.direction)}`}>
+                      {plan.direction === "none" ? "NO TRADE" : plan.direction.toUpperCase()}
+                    </span>
+                    <span className={`rounded-md border px-2.5 py-1 text-sm font-semibold ${plan.verdict === "take" ? "text-emerald-400 border-emerald-500/40" : "text-amber-400 border-amber-500/40"}`}>
+                      {plan.verdict.toUpperCase()}
+                    </span>
+                    <span className="text-sm text-neutral-400">confidence {plan.confidence}</span>
+                    {plan.ai_used && <span className="text-[10px] uppercase tracking-wide rounded bg-violet-500/20 text-violet-300 px-1.5 py-0.5">AI</span>}
                   </div>
                 </div>
 
-                {/* AI analysis */}
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
                   <div className="text-xs text-violet-300/80 uppercase tracking-wide mb-1">{plan.ai_used ? "AI analyst" : "Analysis"}</div>
                   <p className="text-sm text-neutral-200 leading-relaxed">{plan.analysis}</p>
+                </div>
+
+                {/* Confluence */}
+                <div className="rounded-xl border border-neutral-800 p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs text-neutral-500 uppercase tracking-wide">Indicator confluence</span>
+                    <span className="text-sm font-semibold text-neutral-300">{plan.confluence.agree}/{plan.confluence.total} agree · {plan.confluence.pct}%</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {plan.confluence.items.map((it) => {
+                      const mark = it.agree === true ? "✓" : it.agree === false ? "✕" : "–";
+                      const cls = it.agree === true ? "text-emerald-400" : it.agree === false ? "text-red-400" : "text-neutral-500";
+                      return (
+                        <div key={it.name} className="flex items-center justify-between text-sm">
+                          <span className="flex items-center gap-2"><span className={`w-4 text-center font-bold ${cls}`}>{mark}</span><span className="text-neutral-300">{it.name}</span></span>
+                          <span className="text-neutral-500 text-xs">{it.reading}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Price action */}
+                <div className="rounded-xl border border-neutral-800 p-4">
+                  <div className="text-xs text-neutral-500 uppercase tracking-wide mb-1">Price action</div>
+                  <p className="text-sm text-neutral-300 leading-relaxed">{plan.price_action.note}</p>
                 </div>
 
                 {/* Mood */}
@@ -140,13 +164,12 @@ export default function PlanPage() {
                     <span className="text-xs text-neutral-500 uppercase tracking-wide">Market mood</span>
                     <span className="text-sm font-semibold text-neutral-300">{plan.mood.label} · {plan.mood.score}/100</span>
                   </div>
-                  <div className="h-2 rounded-full bg-neutral-800 overflow-hidden">
-                    <div className={`h-full ${moodColor(plan.mood.score)}`} style={{ width: `${plan.mood.score}%` }} />
-                  </div>
+                  <div className="h-2 rounded-full bg-neutral-800 overflow-hidden"><div className={`h-full ${moodColor(plan.mood.score)}`} style={{ width: `${plan.mood.score}%` }} /></div>
                   <div className="flex justify-between text-[10px] text-neutral-600 mt-1"><span>Fear</span><span>Greed</span></div>
+                  <p className="text-sm text-neutral-400 mt-2">{plan.mood.advice}</p>
                 </div>
 
-                {/* Levels (direction-aware) */}
+                {/* Levels */}
                 {plan.entry_zone && plan.target_zone ? (
                   <>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -166,9 +189,7 @@ export default function PlanPage() {
 
                 {/* Take trade */}
                 <div className="rounded-xl border border-neutral-800 p-4">
-                  <div className="text-sm font-medium text-neutral-300 mb-3 flex items-center gap-2">
-                    Take this trade <span className="text-xs text-neutral-600">(paper money)</span>
-                  </div>
+                  <div className="text-sm font-medium text-neutral-300 mb-3">Take this trade <span className="text-xs text-neutral-600">(paper money)</span></div>
                   <div className="flex flex-wrap items-end gap-3">
                     <Field label="Direction">
                       <div className="flex rounded-md border border-neutral-700 overflow-hidden">
@@ -185,15 +206,22 @@ export default function PlanPage() {
                         {LEVERAGES.map((l) => <option key={l} value={l}>{l}x</option>)}
                       </select>
                     </Field>
-                    <div className="text-xs text-neutral-500">
-                      position size <span className="text-neutral-300">{f(margin * leverage)}</span><br />
-                      ≈ {(plan.price ? (margin * leverage) / plan.price : 0).toLocaleString("en-US", { maximumFractionDigits: 6 })} {symbol.replace("/USDT", "")}
-                    </div>
-                    <button onClick={takeTrade} disabled={taking} className="rounded-md bg-emerald-500 text-neutral-950 font-medium px-4 py-2 text-sm hover:bg-emerald-400 disabled:opacity-50">
-                      {taking ? "…" : `Take ${dir}`}
-                    </button>
+                    <div className="text-xs text-neutral-500">size <span className="text-neutral-300">{f(margin * leverage)}</span> · ≈ {(plan.price ? (margin * leverage) / plan.price : 0).toLocaleString("en-US", { maximumFractionDigits: 6 })} {symbol.replace("/USDT", "")}</div>
+                    <button onClick={takeTrade} disabled={taking} className="rounded-md bg-emerald-500 text-neutral-950 font-medium px-4 py-2 text-sm hover:bg-emerald-400 disabled:opacity-50">{taking ? "…" : `Take ${dir}`}</button>
                   </div>
-                  {plan.verdict === "wait" && <p className="mt-2 text-xs text-amber-400">⚠️ The plan says WAIT — taking this is going against the analysis.</p>}
+                  {plan.verdict === "wait" && <p className="mt-2 text-xs text-amber-400">⚠️ The plan says WAIT — taking this goes against the analysis.</p>}
+                </div>
+
+                {/* Psychology */}
+                <div className="rounded-xl border border-neutral-800 p-4">
+                  <div className="text-xs text-neutral-500 uppercase tracking-wide mb-2">🧠 Trader psychology</div>
+                  <ul className="space-y-1.5">{plan.psychology.map((p, i) => <li key={i} className="text-sm text-neutral-300">{p}</li>)}</ul>
+                </div>
+
+                {/* Hints */}
+                <div className="rounded-xl border border-neutral-800 p-4">
+                  <div className="text-xs text-neutral-500 uppercase tracking-wide mb-2">💡 Hints</div>
+                  <ul className="space-y-1.5 list-disc pl-5">{plan.hints.map((h, i) => <li key={i} className="text-sm text-neutral-400">{h}</li>)}</ul>
                 </div>
 
                 {plan.warnings.length > 0 && (
@@ -202,65 +230,48 @@ export default function PlanPage() {
                   </div>
                 )}
 
-                {/* Positions */}
-                <div>
-                  <h2 className="text-sm font-medium text-neutral-300 mb-2">Open positions ({open.length})</h2>
-                  {open.length === 0 ? <p className="text-sm text-neutral-500">No open positions.</p> : (
-                    <div className="space-y-2">
-                      {open.map((p) => (
-                        <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-900/40 px-4 py-3">
-                          <div className="text-sm">
-                            <span className={`font-semibold ${p.direction === "long" ? "text-emerald-400" : "text-red-400"}`}>{p.direction.toUpperCase()} {p.leverage}x</span>{" "}
-                            <span className="text-neutral-300">{p.symbol}</span>
-                            <div className="text-xs text-neutral-500">entry {f(p.entry_price)} · now {f(p.mark_price)} · margin {f(p.margin)} · liq {p.liquidation ? f(p.liquidation) : "—"}</div>
-                          </div>
-                          <div className="flex items-center gap-4">
-                            <div className="text-right">
-                              <div className={`text-sm font-semibold tabular-nums ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)}</div>
-                              <div className={`text-xs tabular-nums ${sign(p.return_pct)}`}>{p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(1)}%</div>
-                            </div>
-                            <button onClick={() => exit(p)} className="text-xs rounded-md border border-neutral-700 px-3 py-1.5 hover:bg-neutral-800">Exit</button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {closed.length > 0 && (
-                  <div>
-                    <h2 className="text-sm font-medium text-neutral-300 mb-2">History ({closed.length})</h2>
-                    <div className="overflow-x-auto rounded-xl border border-neutral-800">
-                      <table className="w-full text-sm">
-                        <thead className="text-neutral-400 border-b border-neutral-800 text-left">
-                          <tr><Th>Dir</Th><Th>Symbol</Th><Th>Lev</Th><Th>Entry</Th><Th>Exit</Th><Th>Margin</Th><Th>P&amp;L</Th><Th>Return</Th></tr>
-                        </thead>
-                        <tbody>
-                          {closed.map((p) => (
-                            <tr key={p.id} className="border-b border-neutral-900">
-                              <Td className={p.direction === "long" ? "text-emerald-400" : "text-red-400"}>{p.direction.toUpperCase()}</Td>
-                              <Td className="text-neutral-300">{p.symbol}</Td>
-                              <Td>{p.leverage}x</Td>
-                              <Td>{f(p.entry_price)}</Td>
-                              <Td>{f(p.mark_price)}</Td>
-                              <Td>{f(p.margin)}</Td>
-                              <Td className={sign(p.pnl)}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)}</Td>
-                              <Td className={sign(p.return_pct)}>{p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(1)}%</Td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                <p className="text-xs text-neutral-600">
-                  AI analysis is an educational decision aid, not financial advice. Positions are paper (virtual)
-                  money with simulated leverage; isolated-margin losses are capped at your amount (liquidation).
-                </p>
+                <p className="text-xs text-neutral-600">AI analysis is an educational decision aid, not financial advice. Positions are paper money with simulated leverage; isolated-margin losses are capped at your amount.</p>
               </div>
             )}
           </section>
+
+          {/* RIGHT: positions + history */}
+          <aside className="min-h-0 overflow-y-auto no-scrollbar rounded-xl border border-neutral-800 bg-neutral-900/40 p-4 space-y-4">
+            <div>
+              <h2 className="text-sm font-medium text-neutral-300 mb-2">Open positions ({open.length})</h2>
+              {open.length === 0 ? <p className="text-sm text-neutral-500">No open positions yet. Take a trade from the plan.</p> : (
+                <div className="space-y-2">
+                  {open.map((p) => (
+                    <div key={p.id} className="rounded-lg border border-neutral-800 bg-neutral-950/40 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm"><span className={`font-semibold ${p.direction === "long" ? "text-emerald-400" : "text-red-400"}`}>{p.direction.toUpperCase()} {p.leverage}x</span> <span className="text-neutral-300">{p.symbol.replace("/USDT", "")}</span></span>
+                        <button onClick={() => exit(p)} className="text-xs rounded-md border border-neutral-700 px-2.5 py-1 hover:bg-neutral-800">Exit</button>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between">
+                        <span className="text-xs text-neutral-500">entry {f(p.entry_price)} · now {f(p.mark_price)}</span>
+                        <span className={`text-sm font-semibold tabular-nums ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)} <span className="text-xs">({p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(1)}%)</span></span>
+                      </div>
+                      <div className="text-[11px] text-neutral-600 mt-0.5">margin {f(p.margin)} · liq {p.liquidation ? f(p.liquidation) : "—"}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h2 className="text-sm font-medium text-neutral-300 mb-2">History ({closed.length})</h2>
+              {closed.length === 0 ? <p className="text-sm text-neutral-500">No closed trades.</p> : (
+                <div className="space-y-1.5">
+                  {closed.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2 text-sm">
+                      <span><span className={p.direction === "long" ? "text-emerald-400" : "text-red-400"}>{p.direction.toUpperCase()}</span> <span className="text-neutral-400">{p.symbol.replace("/USDT", "")} {p.leverage}x</span></span>
+                      <span className={`tabular-nums font-medium ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)} <span className="text-xs">({p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(0)}%)</span></span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
       </main>
     </>
@@ -277,5 +288,3 @@ function Metric({ label, value, cls = "" }: { label: string; value: string; cls?
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="flex flex-col gap-1"><span className="text-xs text-neutral-500">{label}</span>{children}</label>;
 }
-const Th = ({ children }: { children: React.ReactNode }) => <th className="px-4 py-2 font-medium">{children}</th>;
-const Td = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <td className={`px-4 py-2 ${className}`}>{children}</td>;
