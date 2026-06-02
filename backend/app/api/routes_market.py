@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 import psycopg
 import requests
 from fastapi import APIRouter, HTTPException, Query
 
-from ..services.market_data import fetch_ticker, fetch_tickers
+from ..services.market_data import fetch_ticker, fetch_tickers, load_candles_window
 from .deps import CurrentUser, DbConn
 from .schemas import CandleOut, PriceOut, SymbolOut
 
@@ -64,26 +66,17 @@ def list_symbols(user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
 def get_ohlcv(
     symbol: str = Query(..., examples=["BTC/USDT"]),
     timeframe: str = "1d",
-    limit: int = Query(500, ge=1, le=5000),
+    limit: int = Query(300, ge=1, le=1000),
+    before: Optional[str] = Query(None, description="ISO time; return candles strictly before it (pagination)"),
     user: dict = CurrentUser,
     conn: psycopg.Connection = DbConn,
 ):
-    sid = conn.execute(
-        "select id from symbols where canonical = %s", (symbol,)
-    ).fetchone()
-    if not sid:
-        raise HTTPException(404, f"Unknown symbol: {symbol}")
-    rows = conn.execute(
-        """
-        select open_time, open, high, low, close, volume
-        from ohlcv where symbol_id = %s and timeframe = %s
-        order by open_time desc
-        limit %s
-        """,
-        (sid[0], timeframe, limit),
-    ).fetchall()
-    # return ascending for charting convenience
-    rows = list(reversed(rows))
+    """Candles ending before `before` (or now), ascending. Fetch-through cache:
+    pulls + stores missing history from Binance so the chart can page back."""
+    try:
+        rows = load_candles_window(conn, symbol, timeframe, limit, before)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
     return [
         CandleOut(
             open_time=r[0].isoformat(), open=float(r[1]), high=float(r[2]),

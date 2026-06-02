@@ -47,16 +47,21 @@ export function TradingChart({
   candles,
   type,
   resetKey,
+  onReachStart,
 }: {
   candles: CandleOut[];
   type: ChartType;
   resetKey: string;
+  onReachStart?: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null);
   const lastReset = useRef<string>("");
   const lastBarTime = useRef<number>(-1);
+  const firstBarTime = useRef<number>(Infinity);
+  const onReachStartRef = useRef(onReachStart);
+  onReachStartRef.current = onReachStart;
 
   // create chart + series (recreate on chart-type change)
   useEffect(() => {
@@ -96,9 +101,15 @@ export function TradingChart({
             lineWidth: 2,
           });
 
+    // lazy-load older history when the user pans near the left edge
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range && range.from < 12) onReachStartRef.current?.();
+    });
+
     // force the data effect to do a full setData (don't seed from stale props)
     lastReset.current = "";
     lastBarTime.current = -1;
+    firstBarTime.current = Infinity;
 
     return () => {
       chart.remove();
@@ -116,11 +127,11 @@ export function TradingChart({
     if (!s || !candles.length) return;
 
     const data = toData(candles, type);
+    const newFirst = data[0].time as number;
     const newLast = data[data.length - 1].time as number;
-    const isNewDataset = resetKey !== lastReset.current;
 
-    if (isNewDataset || newLast < lastBarTime.current) {
-      // price precision based on magnitude (BTC ~2dp, POL ~5dp)
+    if (resetKey !== lastReset.current) {
+      // new symbol/timeframe — full set + fit to view
       const maxv = Math.max(...candles.map((c) => c.high || c.close), 0);
       const precision = maxv >= 100 ? 2 : maxv >= 1 ? 3 : maxv >= 0.01 ? 5 : 6;
       s.applyOptions({
@@ -129,10 +140,18 @@ export function TradingChart({
       s.setData(data);
       chartRef.current?.timeScale().fitContent();
       lastReset.current = resetKey;
-    } else {
+      firstBarTime.current = newFirst;
+      lastBarTime.current = newLast;
+    } else if (newFirst < firstBarTime.current) {
+      // older history prepended — redraw but keep the user's current view
+      s.setData(data);
+      firstBarTime.current = newFirst;
+      lastBarTime.current = Math.max(lastBarTime.current, newLast);
+    } else if (newLast >= lastBarTime.current) {
+      // live tick / new bar — update in place
       s.update(toBar(candles[candles.length - 1], type) as never);
+      lastBarTime.current = newLast;
     }
-    lastBarTime.current = newLast;
   }, [candles, resetKey, type]);
 
   return <div ref={containerRef} className="h-full w-full" />;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { TradingChart } from "@/components/TradingChart";
@@ -15,6 +15,17 @@ const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"];
 const TF_LIMIT: Record<string, number> = {
   "1m": 180, "5m": 180, "15m": 180, "1h": 160, "4h": 140, "1d": 180,
 };
+const HISTORY_BATCH = 300; // candles loaded per lazy "load older" step
+
+// merge candle batches by open_time (later batch wins for duplicates), ascending
+function mergeCandles(a: CandleOut[], b: CandleOut[]): CandleOut[] {
+  const map = new Map<string, CandleOut>();
+  for (const c of a) map.set(c.open_time, c);
+  for (const c of b) map.set(c.open_time, c);
+  return Array.from(map.values()).sort((x, y) =>
+    x.open_time < y.open_time ? -1 : x.open_time > y.open_time ? 1 : 0,
+  );
+}
 
 export default function MarketsPage() {
   const user = useUser();
@@ -28,9 +39,17 @@ export default function MarketsPage() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const loadingMore = useRef(false);
+  const noMore = useRef(false);
+  const oldest = useRef<string | null>(null);
+
   useEffect(() => {
     if (user === null) router.replace("/login");
   }, [user, router]);
+
+  useEffect(() => {
+    oldest.current = candles[0]?.open_time ?? null;
+  }, [candles]);
 
   const loadPrices = useCallback(async () => {
     try {
@@ -48,9 +67,27 @@ export default function MarketsPage() {
       const c = await apiFetch<CandleOut[]>(
         `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${TF_LIMIT[timeframe] ?? 160}`,
       );
-      setCandles(c);
+      setCandles((prev) => mergeCandles(prev, c)); // keep any older history loaded
     } catch {
       /* keep previous */
+    }
+  }, [symbol, timeframe]);
+
+  // lazy-load older candles when the chart is panned near its left edge
+  const loadMore = useCallback(async () => {
+    if (loadingMore.current || noMore.current || !oldest.current) return;
+    loadingMore.current = true;
+    try {
+      const older = await apiFetch<CandleOut[]>(
+        `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}` +
+          `&limit=${HISTORY_BATCH}&before=${encodeURIComponent(oldest.current)}`,
+      );
+      if (!older.length) noMore.current = true;
+      else setCandles((prev) => mergeCandles(older, prev));
+    } catch {
+      /* ignore */
+    } finally {
+      loadingMore.current = false;
     }
   }, [symbol, timeframe]);
 
@@ -61,10 +98,13 @@ export default function MarketsPage() {
     return () => clearInterval(id);
   }, [user, loadPrices]);
 
-  // clear candles immediately on symbol/timeframe change so the chart never
+  // clear candles + history state on symbol/timeframe change so the chart never
   // sees stale data from the previous selection (avoids out-of-order updates)
   useEffect(() => {
     setCandles([]);
+    noMore.current = false;
+    loadingMore.current = false;
+    oldest.current = null;
   }, [symbol, timeframe]);
 
   useEffect(() => {
@@ -203,7 +243,12 @@ export default function MarketsPage() {
 
             {/* chart grows to fill (persistent — updates in place) */}
             <div className="flex-1 min-h-0">
-              <TradingChart candles={liveCandles} type={chartType} resetKey={`${symbol}-${timeframe}`} />
+              <TradingChart
+                candles={liveCandles}
+                type={chartType}
+                resetKey={`${symbol}-${timeframe}`}
+                onReachStart={loadMore}
+              />
             </div>
 
             {current && (

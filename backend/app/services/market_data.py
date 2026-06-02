@@ -159,3 +159,78 @@ def backfill(
 ) -> int:
     rows = fetch_klines(exchange_sym, timeframe, days)
     return upsert_ohlcv(conn, symbol_id, timeframe, rows)
+
+
+def fetch_klines_range(exchange_sym: str, timeframe: str, start_ms: int, end_ms: int) -> list[tuple]:
+    """Fetch klines for an explicit [start_ms, end_ms) window, ascending."""
+    interval_ms = _INTERVAL_MS[timeframe]
+    out: list[tuple] = []
+    cursor = start_ms
+    while cursor < end_ms:
+        resp = requests.get(
+            f"{BINANCE_BASE}/api/v3/klines",
+            params={"symbol": exchange_sym, "interval": timeframe,
+                    "startTime": int(cursor), "endTime": int(end_ms), "limit": 1000},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        batch = resp.json()
+        if not batch:
+            break
+        for k in batch:
+            out.append((
+                datetime.fromtimestamp(k[0] / 1000, tz=timezone.utc),
+                float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]),
+            ))
+        cursor = batch[-1][0] + interval_ms
+        if len(batch) < 1000:
+            break
+        time.sleep(0.2)
+    return out
+
+
+def load_candles_window(
+    conn: psycopg.Connection, symbol: str, timeframe: str,
+    limit: int = 200, before_iso: str | None = None,
+) -> list[tuple]:
+    """Return up to `limit` candles ending before `before_iso` (or now),
+    ascending. Acts as a fetch-through cache: if the window isn't fully in the
+    DB (older history not yet ingested, or the latest candles are stale), it
+    fetches that window from Binance, stores it, then serves from the DB.
+    """
+    if timeframe not in _INTERVAL_MS:
+        raise ValueError(f"Unsupported timeframe: {timeframe}")
+    row = conn.execute(
+        "select id, exchange_sym from symbols where canonical = %s", (symbol,)
+    ).fetchone()
+    if not row:
+        raise ValueError(f"Unknown symbol: {symbol}")
+    symbol_id, exchange_sym = row
+
+    interval_ms = _INTERVAL_MS[timeframe]
+    if before_iso:
+        end_ms = int(datetime.fromisoformat(before_iso.replace("Z", "+00:00")).timestamp() * 1000)
+    else:
+        end_ms = int(time.time() * 1000)
+    start_ms = end_ms - limit * interval_ms
+    start_dt = datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc)
+    end_dt = datetime.fromtimestamp(end_ms / 1000, tz=timezone.utc)
+
+    cnt = conn.execute(
+        "select count(*) from ohlcv where symbol_id=%s and timeframe=%s "
+        "and open_time >= %s and open_time < %s",
+        (symbol_id, timeframe, start_dt, end_dt),
+    ).fetchone()[0]
+    if cnt < limit:  # window not fully cached — pull it from Binance
+        rows = fetch_klines_range(exchange_sym, timeframe, start_ms, end_ms)
+        if rows:
+            upsert_ohlcv(conn, symbol_id, timeframe, rows)
+
+    res = conn.execute(
+        "select open_time, open, high, low, close, volume from ohlcv "
+        "where symbol_id=%s and timeframe=%s and open_time < %s "
+        "order by open_time desc limit %s",
+        (symbol_id, timeframe, end_dt, limit),
+    ).fetchall()
+    res.reverse()
+    return res
