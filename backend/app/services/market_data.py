@@ -34,6 +34,15 @@ DEFAULT_SYMBOLS: list[tuple[str, str, str, str]] = [
     ("SOL/USDT", "SOLUSDT", "SOL", "USDT"),
     ("XRP/USDT", "XRPUSDT", "XRP", "USDT"),
     ("ADA/USDT", "ADAUSDT", "ADA", "USDT"),
+    ("POL/USDT", "POLUSDT", "POL", "USDT"),   # Polygon (post-MATIC migration)
+    ("DOGE/USDT", "DOGEUSDT", "DOGE", "USDT"),
+    ("AVAX/USDT", "AVAXUSDT", "AVAX", "USDT"),
+    ("LINK/USDT", "LINKUSDT", "LINK", "USDT"),
+    ("DOT/USDT", "DOTUSDT", "DOT", "USDT"),
+    ("TRX/USDT", "TRXUSDT", "TRX", "USDT"),
+    ("LTC/USDT", "LTCUSDT", "LTC", "USDT"),
+    ("ATOM/USDT", "ATOMUSDT", "ATOM", "USDT"),
+    ("TON/USDT", "TONUSDT", "TON", "USDT"),
 ]
 
 

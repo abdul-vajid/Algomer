@@ -114,6 +114,12 @@ export function TradingChart({
     const s = seriesRef.current;
     if (!s) return;
     if (resetKey !== lastReset.current) {
+      // price precision based on magnitude (BTC ~2dp, POL ~5dp)
+      const maxv = Math.max(...candles.map((c) => c.high || c.close), 0);
+      const precision = maxv >= 100 ? 2 : maxv >= 1 ? 3 : maxv >= 0.01 ? 5 : 6;
+      s.applyOptions({
+        priceFormat: { type: "price", precision, minMove: 1 / 10 ** precision },
+      });
       s.setData(toData(candles, type));
       chartRef.current?.timeScale().fitContent();
       lastReset.current = resetKey;
@@ -122,5 +128,5 @@ export function TradingChart({
     }
   }, [candles, resetKey, type]);
 
-  return <div ref={containerRef} className="w-full h-[440px]" />;
+  return <div ref={containerRef} className="h-full w-full" />;
 }

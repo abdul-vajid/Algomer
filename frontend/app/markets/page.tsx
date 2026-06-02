@@ -13,7 +13,7 @@ const PRICES_MS = 12_000; // watchlist + header price refresh
 const CANDLE_MS = 20_000; // chart candle refresh
 const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"];
 const TF_LIMIT: Record<string, number> = {
-  "1m": 300, "5m": 300, "15m": 300, "1h": 240, "4h": 180, "1d": 180,
+  "1m": 180, "5m": 180, "15m": 180, "1h": 160, "4h": 140, "1d": 180,
 };
 
 export default function MarketsPage() {
@@ -46,7 +46,7 @@ export default function MarketsPage() {
   const loadCandles = useCallback(async () => {
     try {
       const c = await apiFetch<CandleOut[]>(
-        `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${TF_LIMIT[timeframe] ?? 240}`,
+        `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${TF_LIMIT[timeframe] ?? 160}`,
       );
       setCandles(c);
     } catch {
@@ -68,7 +68,6 @@ export default function MarketsPage() {
     return () => clearInterval(id);
   }, [user, loadCandles]);
 
-  // tick the "updated Ns ago" label
   const [, force] = useState(0);
   useEffect(() => {
     const id = setInterval(() => force((x) => x + 1), 1000);
@@ -91,20 +90,23 @@ export default function MarketsPage() {
   const up = (current?.change_pct_24h ?? 0) >= 0;
   const ago = updatedAt ? Math.max(0, Math.round((Date.now() - updatedAt.getTime()) / 1000)) : null;
   const fmtPrice = (v: number) =>
-    v >= 1
-      ? v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 })
-      : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
+    v.toLocaleString("en-US", {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: v >= 1 ? 2 : 5,
+    });
 
   return (
     <>
       <Nav />
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <div className="flex items-center justify-between mb-4">
+      <main className="w-full px-3 sm:px-5 py-4 flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
+        {/* page header */}
+        <div className="flex items-center justify-between mb-3 shrink-0">
           <h1 className="text-lg font-semibold flex items-center gap-2">
             Markets
             <InfoButton
               title="Markets"
-              text="Pick a coin on the left, a timeframe up top, and candles or area. The chart is interactive — drag to pan, scroll/pinch to zoom, hover for the crosshair. Live prices come from Binance (polled, not websockets); the latest candle updates in place as the price moves."
+              text="Pick a coin on the left, a timeframe up top, and candles or area. The chart is interactive — drag to pan, scroll/pinch to zoom, hover for the crosshair. Live prices come from Binance (polled); the latest candle updates in place as the price moves."
             />
           </h1>
           <div className="text-xs text-neutral-500 flex items-center gap-2">
@@ -113,15 +115,16 @@ export default function MarketsPage() {
           </div>
         </div>
 
-        {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
+        {error && <p className="text-sm text-red-400 mb-2 shrink-0">{error}</p>}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
-          {/* Left: coin watchlist */}
-          <aside className="rounded-xl border border-neutral-800 bg-neutral-900/40 overflow-hidden h-fit">
-            <div className="px-3 py-2 text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-800">
+        {/* content fills remaining height */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-4">
+          {/* Left: scrollable watchlist with fixed height */}
+          <aside className="flex flex-col min-h-0 rounded-xl border border-neutral-800 bg-neutral-900/40 overflow-hidden">
+            <div className="px-3 py-2 text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-800 shrink-0">
               Watchlist
             </div>
-            <ul>
+            <ul className="flex-1 min-h-0 overflow-y-auto">
               {prices.map((p) => {
                 const sel = p.symbol === symbol;
                 const pUp = p.change_pct_24h >= 0;
@@ -130,42 +133,35 @@ export default function MarketsPage() {
                     <button
                       onClick={() => setSymbol(p.symbol)}
                       className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition border-l-2 ${
-                        sel
-                          ? "bg-neutral-800/60 border-emerald-400"
-                          : "border-transparent hover:bg-neutral-800/30"
+                        sel ? "bg-neutral-800/60 border-emerald-400" : "border-transparent hover:bg-neutral-800/30"
                       }`}
                     >
                       <div>
                         <div className="text-sm font-medium">{p.symbol.replace("/USDT", "")}</div>
-                        <div className="text-xs text-neutral-500">{fmtPrice(p.price)}</div>
+                        <div className="text-xs text-neutral-500 tabular-nums">{fmtPrice(p.price)}</div>
                       </div>
-                      <div className={`text-xs font-medium ${pUp ? "text-emerald-400" : "text-red-400"}`}>
+                      <div className={`text-xs font-medium tabular-nums ${pUp ? "text-emerald-400" : "text-red-400"}`}>
                         {pUp ? "▲" : "▼"} {Math.abs(p.change_pct_24h).toFixed(2)}%
                       </div>
                     </button>
                   </li>
                 );
               })}
-              {prices.length === 0 && (
-                <li className="px-3 py-4 text-sm text-neutral-500">Loading coins…</li>
-              )}
+              {prices.length === 0 && <li className="px-3 py-4 text-sm text-neutral-500">Loading coins…</li>}
             </ul>
           </aside>
 
-          {/* Right: chart */}
-          <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          {/* Right: chart panel fills height */}
+          <section className="flex flex-col min-h-0 rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3 shrink-0">
               <div className="flex items-end gap-3">
                 <div>
                   <div className="text-sm text-neutral-500">{symbol}</div>
-                  <div className="text-2xl font-semibold tabular-nums">
-                    {current ? fmtPrice(current.price) : "—"}
-                  </div>
+                  <div className="text-2xl font-semibold tabular-nums">{current ? fmtPrice(current.price) : "—"}</div>
                 </div>
                 {current && (
                   <div className={`pb-1 text-sm font-medium ${up ? "text-emerald-400" : "text-red-400"}`}>
-                    {up ? "▲" : "▼"} {Math.abs(current.change_pct_24h).toFixed(2)}%{" "}
-                    <span className="text-neutral-500">24h</span>
+                    {up ? "▲" : "▼"} {Math.abs(current.change_pct_24h).toFixed(2)}% <span className="text-neutral-500">24h</span>
                   </div>
                 )}
               </div>
@@ -199,14 +195,19 @@ export default function MarketsPage() {
               </div>
             </div>
 
-            <TradingChart
-              candles={liveCandles}
-              type={chartType}
-              resetKey={`${symbol}-${timeframe}`}
-            />
+            {/* chart grows to fill */}
+            <div className="flex-1 min-h-0">
+              {liveCandles.length ? (
+                <TradingChart candles={liveCandles} type={chartType} resetKey={`${symbol}-${timeframe}`} />
+              ) : (
+                <div className="h-full grid place-items-center text-sm text-neutral-600">
+                  No candle data for {symbol} {timeframe} yet.
+                </div>
+              )}
+            </div>
 
             {current && (
-              <div className="text-xs text-neutral-600 mt-2">
+              <div className="text-xs text-neutral-600 mt-2 shrink-0">
                 24h high {fmtPrice(current.high_24h)} · low {fmtPrice(current.low_24h)} · drag to pan, scroll to zoom
               </div>
             )}
