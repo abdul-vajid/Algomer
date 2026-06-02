@@ -3,12 +3,33 @@
 from __future__ import annotations
 
 import psycopg
+import requests
 from fastapi import APIRouter, HTTPException, Query
 
+from ..services.market_data import fetch_ticker
 from .deps import CurrentUser, DbConn
-from .schemas import CandleOut, SymbolOut
+from .schemas import CandleOut, PriceOut, SymbolOut
 
 router = APIRouter(prefix="/api/v1/market", tags=["market"])
+
+
+@router.get("/price", response_model=PriceOut)
+def get_price(
+    symbol: str = Query(..., examples=["BTC/USDT"]),
+    user: dict = CurrentUser,
+    conn: psycopg.Connection = DbConn,
+):
+    """Live price from Binance — fetched fresh on every call (always current)."""
+    row = conn.execute(
+        "select exchange_sym from symbols where canonical = %s", (symbol,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, f"Unknown symbol: {symbol}")
+    try:
+        t = fetch_ticker(row[0])
+    except requests.RequestException:
+        raise HTTPException(503, "Upstream price feed unavailable")
+    return PriceOut(symbol=symbol, **t)
 
 
 @router.get("/symbols", response_model=list[SymbolOut])

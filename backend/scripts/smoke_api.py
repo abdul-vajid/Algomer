@@ -63,6 +63,10 @@ def main() -> None:
     r = client.get("/api/v1/market/ohlcv", params={"symbol": "BTC/USDT", "limit": 10}, headers=H)
     check("get ohlcv", r.status_code == 200 and len(r.json()) == 10)
 
+    r = client.get("/api/v1/market/price", params={"symbol": "BTC/USDT"}, headers=H)
+    price_ok = r.status_code == 200 and r.json().get("price", 0) > 0
+    check("live price", price_ok, f"${r.json().get('price'):,} ({r.json().get('change_pct_24h')}% 24h)" if price_ok else r.text[:120])
+
     r = client.get("/api/v1/signals/latest", params={"symbol": "BTC/USDT"}, headers=H)
     latest_ok = r.status_code == 200 and len(r.json()) >= 1
     summary = ", ".join(f"{s['rule']}={s['signal']}({s['confidence']})" for s in r.json()) if latest_ok else r.text[:120]

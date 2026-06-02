@@ -22,6 +22,7 @@ export function Nav() {
   const onBacktests =
     pathname?.startsWith("/dashboard") || pathname?.startsWith("/backtests") || false;
   const onSignals = pathname?.startsWith("/signals") || false;
+  const onMarkets = pathname?.startsWith("/markets") || false;
 
   return (
     <header className="border-b border-neutral-800 bg-neutral-950/80 backdrop-blur sticky top-0 z-10">
@@ -32,6 +33,7 @@ export function Nav() {
           </Link>
           {user && (
             <nav className="flex items-center gap-4">
+              <Link href="/markets" className={navCls(onMarkets)}>Markets</Link>
               <Link href="/dashboard" className={navCls(onBacktests)}>Backtests</Link>
               <Link href="/signals" className={navCls(onSignals)}>Signals</Link>
             </nav>

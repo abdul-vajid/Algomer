@@ -37,6 +37,23 @@ DEFAULT_SYMBOLS: list[tuple[str, str, str, str]] = [
 ]
 
 
+def fetch_ticker(exchange_sym: str) -> dict:
+    """Live 24h ticker from Binance (real-time, public). Always-current price."""
+    resp = requests.get(
+        f"{BINANCE_BASE}/api/v3/ticker/24hr",
+        params={"symbol": exchange_sym},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    t = resp.json()
+    return {
+        "price": float(t["lastPrice"]),
+        "change_pct_24h": float(t["priceChangePercent"]),
+        "high_24h": float(t["highPrice"]),
+        "low_24h": float(t["lowPrice"]),
+    }
+
+
 def seed_symbols(conn: psycopg.Connection) -> dict[str, int]:
     """Upsert the curated symbol list; return {canonical: symbol_id}."""
     with conn.cursor() as cur:

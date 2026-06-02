@@ -48,6 +48,23 @@ export interface Trade {
   exit_reason: string | null;
 }
 
+export interface CandleOut {
+  open_time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface PriceOut {
+  symbol: string;
+  price: number;
+  change_pct_24h: number;
+  high_24h: number;
+  low_24h: number;
+}
+
 export interface SignalOut {
   symbol: string;
   timeframe: string;

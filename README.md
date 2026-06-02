@@ -42,8 +42,10 @@ frontend/    Next.js app (Supabase auth, dashboard, backtest UI)
 ## Run the full stack locally
 
 ```bash
-# 1. backend API (repo root, venv active)
-uvicorn backend.app.main:app --reload --port 8000     # http://localhost:8000/docs
+# 1. backend API — from the repo root, with the virtualenv ACTIVE
+source .venv/bin/activate                              # uvicorn lives in here
+uvicorn backend.app.main:app --reload --port 8000      # http://localhost:8000/docs
+# (no venv? one-off: .venv/bin/uvicorn backend.app.main:app --reload --port 8000)
 
 # 2. frontend (separate terminal)
 cd frontend && npm install && npm run dev              # http://localhost:3000

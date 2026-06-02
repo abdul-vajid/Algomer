@@ -61,6 +61,14 @@ class CandleOut(BaseModel):
     volume: float
 
 
+class PriceOut(BaseModel):
+    symbol: str
+    price: float
+    change_pct_24h: float
+    high_24h: float
+    low_24h: float
+
+
 class SignalOut(BaseModel):
     symbol: str
     timeframe: str
