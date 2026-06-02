@@ -48,6 +48,23 @@ export interface Trade {
   exit_reason: string | null;
 }
 
+export interface SignalOut {
+  symbol: string;
+  timeframe: string;
+  rule: string;
+  signal: "BUY" | "SELL" | "HOLD";
+  confidence: number;
+  candle_close: string;
+  params: Record<string, unknown> | null;
+}
+
+export const RULE_LABELS: Record<string, string> = {
+  ema_crossover: "EMA Crossover",
+  macd_crossover: "MACD Crossover",
+  rsi: "RSI",
+  volume_breakout: "Volume Breakout",
+};
+
 export const RULES = [
   { value: "ema_crossover", label: "EMA Crossover" },
   { value: "macd_crossover", label: "MACD Crossover" },

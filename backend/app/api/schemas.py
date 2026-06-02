@@ -59,3 +59,13 @@ class CandleOut(BaseModel):
     low: float
     close: float
     volume: float
+
+
+class SignalOut(BaseModel):
+    symbol: str
+    timeframe: str
+    rule: str
+    signal: str
+    confidence: int
+    candle_close: str
+    params: Optional[dict[str, Any]] = None

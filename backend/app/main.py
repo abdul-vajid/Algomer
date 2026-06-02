@@ -10,7 +10,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import routes_backtests, routes_market
+from .api import routes_backtests, routes_market, routes_signals
 from .core.db import connect, env
 
 app = FastAPI(
@@ -30,6 +30,7 @@ app.add_middleware(
 )
 
 app.include_router(routes_market.router)
+app.include_router(routes_signals.router)
 app.include_router(routes_backtests.router)
 
 
