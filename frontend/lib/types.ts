@@ -1,0 +1,58 @@
+export interface SymbolOut {
+  canonical: string;
+  base: string;
+  quote: string;
+  active: boolean;
+}
+
+export interface Metrics {
+  total_return_pct: number | null;
+  net_profit: number | null;
+  cagr_pct: number | null;
+  sharpe: number | null;
+  max_drawdown_pct: number | null;
+  win_rate_pct: number | null;
+  profit_factor: number | null;
+  num_trades: number;
+  time_in_market_pct: number | null;
+}
+
+export interface BacktestSummary {
+  id: string;
+  symbol: string | null;
+  rule: string | null;
+  status: string;
+  metrics: Metrics | null;
+  created_at: string;
+}
+
+export interface EquityPoint {
+  t: string;
+  equity: number;
+}
+
+export interface BacktestDetail extends BacktestSummary {
+  config: Record<string, unknown>;
+  equity_curve: EquityPoint[];
+}
+
+export interface Trade {
+  side: string;
+  entry_time: string;
+  entry_price: number;
+  exit_time: string | null;
+  exit_price: number | null;
+  qty: number;
+  fees: number;
+  pnl: number | null;
+  exit_reason: string | null;
+}
+
+export const RULES = [
+  { value: "ema_crossover", label: "EMA Crossover" },
+  { value: "macd_crossover", label: "MACD Crossover" },
+  { value: "rsi_reversion", label: "RSI Reversion" },
+  { value: "buy_and_hold", label: "Buy & Hold (baseline)" },
+] as const;
+
+export type RuleValue = (typeof RULES)[number]["value"];

@@ -1,0 +1,138 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { Nav } from "@/components/Nav";
+import { EquityChart } from "@/components/EquityChart";
+import { apiFetch } from "@/lib/api";
+import { useUser } from "@/lib/useUser";
+import { pct, num, money, date, signClass } from "@/lib/format";
+import { BacktestDetail, Trade } from "@/lib/types";
+
+export default function BacktestPage() {
+  const user = useUser();
+  const router = useRouter();
+  const params = useParams<{ id: string }>();
+  const id = params.id;
+
+  const [detail, setDetail] = useState<BacktestDetail | null>(null);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user === null) router.replace("/login");
+  }, [user, router]);
+
+  useEffect(() => {
+    if (!user || !id) return;
+    (async () => {
+      try {
+        const [d, t] = await Promise.all([
+          apiFetch<BacktestDetail>(`/api/v1/backtests/${id}`),
+          apiFetch<Trade[]>(`/api/v1/backtests/${id}/trades`),
+        ]);
+        setDetail(d);
+        setTrades(t);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load");
+      }
+    })();
+  }, [user, id]);
+
+  if (!user) return <div className="py-32 text-center text-neutral-500">Loading…</div>;
+
+  const m = detail?.metrics;
+  const startCapital = (detail?.config?.start_capital as number) ?? undefined;
+
+  return (
+    <>
+      <Nav />
+      <main className="mx-auto max-w-5xl px-4 py-8 space-y-6">
+        <Link href="/dashboard" className="text-sm text-neutral-400 hover:text-neutral-200">
+          ← Back to dashboard
+        </Link>
+
+        {error && <p className="text-sm text-red-400">{error}</p>}
+        {!detail && !error && <p className="text-sm text-neutral-500">Loading…</p>}
+
+        {detail && (
+          <>
+            <div>
+              <h1 className="text-xl font-semibold">
+                {detail.symbol}{" "}
+                <span className="text-neutral-500 font-normal">· {detail.rule}</span>
+              </h1>
+              <p className="text-sm text-neutral-500">
+                {JSON.stringify(detail.config?.params ?? {})} · run {date(detail.created_at)}
+              </p>
+            </div>
+
+            {/* Metrics */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <Metric label="Total return" value={pct(m?.total_return_pct)} cls={signClass(m?.total_return_pct)} />
+              <Metric label="CAGR" value={pct(m?.cagr_pct)} cls={signClass(m?.cagr_pct)} />
+              <Metric label="Sharpe" value={num(m?.sharpe)} />
+              <Metric label="Max drawdown" value={pct(m?.max_drawdown_pct)} cls="text-red-400" />
+              <Metric label="Win rate" value={pct(m?.win_rate_pct)} />
+              <Metric label="Profit factor" value={num(m?.profit_factor)} />
+              <Metric label="Trades" value={String(m?.num_trades ?? "—")} />
+              <Metric label="Time in market" value={pct(m?.time_in_market_pct, 0)} />
+            </div>
+
+            {/* Equity curve */}
+            <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
+              <h2 className="text-sm font-medium text-neutral-300 mb-3">Equity curve</h2>
+              <EquityChart points={detail.equity_curve} startCapital={startCapital} />
+              <p className="text-xs text-neutral-600 mt-2">
+                Dashed line = starting capital. Net of {String(detail.config?.fee_bps ?? "?")}bps fees
+                + {String(detail.config?.slippage_bps ?? "?")}bps slippage per side.
+              </p>
+            </section>
+
+            {/* Trades */}
+            <section>
+              <h2 className="text-sm font-medium text-neutral-300 mb-3">
+                Trades <span className="text-neutral-600">({trades.length})</span>
+              </h2>
+              <div className="overflow-x-auto rounded-xl border border-neutral-800">
+                <table className="w-full text-sm">
+                  <thead className="text-neutral-400 border-b border-neutral-800 text-left">
+                    <tr>
+                      <Th>Entry</Th><Th>Entry px</Th><Th>Exit</Th><Th>Exit px</Th>
+                      <Th>Qty</Th><Th>Fees</Th><Th>P&amp;L</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trades.map((t, i) => (
+                      <tr key={i} className="border-b border-neutral-900">
+                        <Td className="text-neutral-400">{date(t.entry_time)}</Td>
+                        <Td>{money(t.entry_price)}</Td>
+                        <Td className="text-neutral-400">{date(t.exit_time)}</Td>
+                        <Td>{t.exit_price !== null ? money(t.exit_price) : "—"}</Td>
+                        <Td>{num(t.qty, 4)}</Td>
+                        <Td className="text-neutral-500">{money(t.fees)}</Td>
+                        <Td className={signClass(t.pnl)}>{money(t.pnl)}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+function Metric({ label, value, cls = "" }: { label: string; value: string; cls?: string }) {
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-neutral-900/40 px-4 py-3">
+      <div className="text-xs text-neutral-500">{label}</div>
+      <div className={`text-lg font-semibold ${cls}`}>{value}</div>
+    </div>
+  );
+}
+const Th = ({ children }: { children: React.ReactNode }) => <th className="px-4 py-2 font-medium">{children}</th>;
+const Td = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <td className={`px-4 py-2 ${className}`}>{children}</td>;

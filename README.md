@@ -35,8 +35,23 @@ gated off (`ENABLE_LIVE_TRADING=false`) until explicitly approved.
 docs/        PRD · FRD · TDD
 research/    edge-validation study (the decision gate)
 supabase/    migrations (schema + RLS) — the data/auth layer
-backend/     Python API + worker (config, Supabase client, services)
+backend/     Python API + worker (FastAPI, ingestion, backtest service)
+frontend/    Next.js app (Supabase auth, dashboard, backtest UI)
 ```
+
+## Run the full stack locally
+
+```bash
+# 1. backend API (repo root, venv active)
+uvicorn backend.app.main:app --reload --port 8000     # http://localhost:8000/docs
+
+# 2. frontend (separate terminal)
+cd frontend && npm install && npm run dev              # http://localhost:3000
+```
+
+Sign up / log in, pick a symbol + strategy, run a backtest, and view the equity
+curve and trade ledger. The frontend authenticates with Supabase and calls the
+backend with the user's access token.
 
 ## Quick start — run the edge study
 

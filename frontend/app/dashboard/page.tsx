@@ -1,0 +1,219 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Nav } from "@/components/Nav";
+import { apiFetch } from "@/lib/api";
+import { useUser } from "@/lib/useUser";
+import { pct, num, date, signClass } from "@/lib/format";
+import {
+  BacktestDetail,
+  BacktestSummary,
+  RULES,
+  RuleValue,
+  SymbolOut,
+} from "@/lib/types";
+
+export default function DashboardPage() {
+  const user = useUser();
+  const router = useRouter();
+
+  const [symbols, setSymbols] = useState<SymbolOut[]>([]);
+  const [runs, setRuns] = useState<BacktestSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // form state
+  const [symbol, setSymbol] = useState("BTC/USDT");
+  const [rule, setRule] = useState<RuleValue>("ema_crossover");
+  const [fast, setFast] = useState(9);
+  const [slow, setSlow] = useState(21);
+  const [signal, setSignal] = useState(9);
+  const [period, setPeriod] = useState(14);
+  const [capital, setCapital] = useState(10000);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user === null) router.replace("/login");
+  }, [user, router]);
+
+  const loadRuns = useCallback(async () => {
+    const list = await apiFetch<BacktestSummary[]>("/api/v1/backtests");
+    setRuns(list);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    (async () => {
+      try {
+        const [syms] = await Promise.all([
+          apiFetch<SymbolOut[]>("/api/v1/market/symbols"),
+          loadRuns(),
+        ]);
+        setSymbols(syms);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [user, loadRuns]);
+
+  function params(): Record<string, number> {
+    if (rule === "ema_crossover") return { fast, slow };
+    if (rule === "macd_crossover") return { fast, slow, signal };
+    if (rule === "rsi_reversion") return { period };
+    return {};
+  }
+
+  async function runBacktest(e: React.FormEvent) {
+    e.preventDefault();
+    setRunning(true);
+    setError(null);
+    try {
+      const detail = await apiFetch<BacktestDetail>("/api/v1/backtests", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol,
+          timeframe: "1d",
+          rule,
+          params: params(),
+          start_capital: capital,
+        }),
+      });
+      await loadRuns();
+      router.push(`/backtests/${detail.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Backtest failed");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  if (!user) {
+    return <div className="py-32 text-center text-neutral-500">Loading…</div>;
+  }
+
+  const inputCls =
+    "rounded-md bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm focus:border-emerald-500 outline-none";
+
+  return (
+    <>
+      <Nav />
+      <main className="mx-auto max-w-5xl px-4 py-8 space-y-8">
+        {/* New backtest */}
+        <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
+          <h2 className="text-sm font-medium text-neutral-300 mb-4">New backtest</h2>
+          <form onSubmit={runBacktest} className="flex flex-wrap items-end gap-3">
+            <Field label="Symbol">
+              <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className={inputCls}>
+                {symbols.map((s) => (
+                  <option key={s.canonical} value={s.canonical}>{s.canonical}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Strategy">
+              <select
+                value={rule}
+                onChange={(e) => setRule(e.target.value as RuleValue)}
+                className={inputCls}
+              >
+                {RULES.map((r) => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </select>
+            </Field>
+
+            {(rule === "ema_crossover" || rule === "macd_crossover") && (
+              <>
+                <Field label="Fast">
+                  <input type="number" min={2} value={fast} onChange={(e) => setFast(+e.target.value)} className={`${inputCls} w-20`} />
+                </Field>
+                <Field label="Slow">
+                  <input type="number" min={3} value={slow} onChange={(e) => setSlow(+e.target.value)} className={`${inputCls} w-20`} />
+                </Field>
+              </>
+            )}
+            {rule === "macd_crossover" && (
+              <Field label="Signal">
+                <input type="number" min={2} value={signal} onChange={(e) => setSignal(+e.target.value)} className={`${inputCls} w-20`} />
+              </Field>
+            )}
+            {rule === "rsi_reversion" && (
+              <Field label="Period">
+                <input type="number" min={2} value={period} onChange={(e) => setPeriod(+e.target.value)} className={`${inputCls} w-20`} />
+              </Field>
+            )}
+
+            <Field label="Capital (USDT)">
+              <input type="number" min={100} step={100} value={capital} onChange={(e) => setCapital(+e.target.value)} className={`${inputCls} w-28`} />
+            </Field>
+
+            <button
+              type="submit"
+              disabled={running}
+              className="rounded-md bg-emerald-500 text-neutral-950 font-medium px-4 py-2 text-sm hover:bg-emerald-400 transition disabled:opacity-50"
+            >
+              {running ? "Running…" : "Run backtest"}
+            </button>
+          </form>
+          {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        </section>
+
+        {/* Runs */}
+        <section>
+          <h2 className="text-sm font-medium text-neutral-300 mb-3">Your backtests</h2>
+          {loading ? (
+            <p className="text-sm text-neutral-500">Loading…</p>
+          ) : runs.length === 0 ? (
+            <p className="text-sm text-neutral-500">No backtests yet — run one above.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-neutral-800">
+              <table className="w-full text-sm">
+                <thead className="text-neutral-400 border-b border-neutral-800">
+                  <tr className="text-left">
+                    <Th>Symbol</Th><Th>Strategy</Th><Th>Return</Th><Th>Sharpe</Th>
+                    <Th>Max DD</Th><Th>Trades</Th><Th>Date</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runs.map((r) => (
+                    <tr
+                      key={r.id}
+                      onClick={() => router.push(`/backtests/${r.id}`)}
+                      className="border-b border-neutral-900 hover:bg-neutral-900/60 cursor-pointer"
+                    >
+                      <Td className="font-medium">{r.symbol}</Td>
+                      <Td className="text-neutral-400">{r.rule}</Td>
+                      <Td className={signClass(r.metrics?.total_return_pct)}>{pct(r.metrics?.total_return_pct)}</Td>
+                      <Td>{num(r.metrics?.sharpe)}</Td>
+                      <Td className="text-red-400">{pct(r.metrics?.max_drawdown_pct)}</Td>
+                      <Td>{r.metrics?.num_trades ?? "—"}</Td>
+                      <Td className="text-neutral-500">{date(r.created_at)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-3 text-xs text-neutral-600">
+            Tip: compare each strategy against Buy &amp; Hold — beating it on
+            risk-adjusted return (Sharpe, drawdown) matters more than raw return.
+          </p>
+        </section>
+      </main>
+    </>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs text-neutral-500">{label}</span>
+      {children}
+    </label>
+  );
+}
+const Th = ({ children }: { children: React.ReactNode }) => <th className="px-4 py-2 font-medium">{children}</th>;
+const Td = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => <td className={`px-4 py-3 ${className}`}>{children}</td>;
