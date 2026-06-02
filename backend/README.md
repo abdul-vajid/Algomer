@@ -46,6 +46,22 @@ python -m backend.scripts.run_backtest --symbol BTC/USDT --rule ema_crossover --
 python -m backend.scripts.smoke_api               # end-to-end API smoke test
 ```
 
+## Background workers (run on a schedule — see crontab)
+
+```bash
+python -m backend.scripts.refresh_market          # keep candles + signals fresh
+python -m backend.scripts.generate_signals        # (re)compute signals
+python -m backend.scripts.run_scanner             # evaluate alerts -> notifications
+python -m backend.scripts.run_paper               # step paper-trading accounts forward
+```
+
+Example cron (every few minutes):
+```
+*/3 * * * * cd <repo> && .venv/bin/python -m backend.scripts.run_scanner
+*/5 * * * * cd <repo> && .venv/bin/python -m backend.scripts.refresh_market
+*/5 * * * * cd <repo> && .venv/bin/python -m backend.scripts.run_paper
+```
+
 ## Layout
 
 ```

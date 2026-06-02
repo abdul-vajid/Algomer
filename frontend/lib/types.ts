@@ -104,6 +104,50 @@ export interface ScannerRow {
   signals: Record<string, { signal: "BUY" | "SELL" | "HOLD"; confidence: number }>;
 }
 
+export interface PaperSummary {
+  active: boolean;
+  initial_capital: number;
+  equity: number;
+  return_pct: number;
+}
+
+export interface Strategy {
+  id: string;
+  name: string;
+  status: string;
+  mode: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  created_at: string;
+  paper: PaperSummary | null;
+}
+
+export interface PaperPosition {
+  symbol: string;
+  qty: number;
+  entry_price: number;
+  current_price: number;
+  unrealized_pnl: number;
+}
+
+export interface PaperStatus {
+  active: boolean;
+  initial_capital: number;
+  cash: number;
+  equity: number;
+  return_pct: number;
+  position: PaperPosition | null;
+  trades: Trade[];
+}
+
+// strategy rules (position-target) — distinct from signal rules
+export const STRATEGY_RULES = [
+  { value: "ema_crossover", label: "EMA Crossover" },
+  { value: "macd_crossover", label: "MACD Crossover" },
+  { value: "rsi_reversion", label: "RSI Reversion" },
+  { value: "buy_and_hold", label: "Buy & Hold" },
+] as const;
+
 export const RULE_LABELS: Record<string, string> = {
   ema_crossover: "EMA Crossover",
   macd_crossover: "MACD Crossover",

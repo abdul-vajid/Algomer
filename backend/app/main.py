@@ -10,7 +10,13 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .api import routes_alerts, routes_backtests, routes_market, routes_signals
+from .api import (
+    routes_alerts,
+    routes_backtests,
+    routes_market,
+    routes_signals,
+    routes_strategies,
+)
 from .core.db import connect, env
 
 app = FastAPI(
@@ -33,6 +39,7 @@ app.include_router(routes_market.router)
 app.include_router(routes_signals.router)
 app.include_router(routes_backtests.router)
 app.include_router(routes_alerts.router)
+app.include_router(routes_strategies.router)
 
 
 @app.get("/healthz", tags=["health"])

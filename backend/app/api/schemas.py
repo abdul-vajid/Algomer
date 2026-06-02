@@ -115,3 +115,55 @@ class ScannerRow(BaseModel):
     price: Optional[float]
     change_pct_24h: Optional[float]
     signals: dict[str, dict[str, Any]]  # rule -> {signal, confidence}
+
+
+StrategyRule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion"]
+
+
+class StrategyCreate(BaseModel):
+    name: str
+    symbol: str = Field(..., examples=["BTC/USDT"])
+    timeframe: str = "1d"
+    rule: StrategyRule = "ema_crossover"
+    params: dict[str, Any] = Field(default_factory=dict)
+    allocation: float = Field(1.0, gt=0, le=1)
+    sl_pct: float = Field(0, ge=0)
+    tp_pct: float = Field(0, ge=0)
+    fee_bps: float = Field(10.0, ge=0)
+    slippage_bps: float = Field(5.0, ge=0)
+
+
+class PaperSummary(BaseModel):
+    active: bool
+    initial_capital: float
+    equity: float
+    return_pct: float
+
+
+class StrategyOut(BaseModel):
+    id: str
+    name: str
+    status: str
+    mode: str
+    enabled: bool
+    config: dict[str, Any]
+    created_at: str
+    paper: Optional[PaperSummary] = None
+
+
+class PaperPosition(BaseModel):
+    symbol: str
+    qty: float
+    entry_price: float
+    current_price: float
+    unrealized_pnl: float
+
+
+class PaperStatus(BaseModel):
+    active: bool
+    initial_capital: float
+    cash: float
+    equity: float
+    return_pct: float
+    position: Optional[PaperPosition] = None
+    trades: list[TradeOut] = []

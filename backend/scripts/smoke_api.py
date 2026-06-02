@@ -110,6 +110,26 @@ def main() -> None:
         r = client.delete(f"/api/v1/alerts/{alert_id}", headers=H)
         check("delete alert", r.status_code == 204)
 
+    # strategies + paper trading
+    r = client.post("/api/v1/strategies", headers=H, json={
+        "name": "smoke BH", "symbol": "SOL/USDT", "timeframe": "1d",
+        "rule": "buy_and_hold", "params": {},
+    })
+    strat_id = r.json().get("id") if r.status_code == 201 else None
+    check("create strategy", bool(strat_id))
+    if strat_id:
+        r = client.post(f"/api/v1/strategies/{strat_id}/paper/start", headers=H, json={"initial_capital": 5000})
+        check("paper start", r.status_code == 200 and r.json().get("initial_capital") == 5000)
+        r = client.post(f"/api/v1/strategies/{strat_id}/paper/step", headers=H)
+        opened = r.status_code == 200 and (r.json().get("position") is not None)
+        check("paper step opens position", opened, f"equity {r.json().get('equity')}")
+        r = client.get(f"/api/v1/strategies/{strat_id}/paper", headers=H)
+        check("paper status", r.status_code == 200)
+        r = client.post(f"/api/v1/strategies/{strat_id}/paper/stop", headers=H)
+        check("paper stop", r.status_code == 200 and r.json().get("active") is False)
+        r = client.delete(f"/api/v1/strategies/{strat_id}", headers=H)
+        check("delete strategy", r.status_code == 204)
+
     failed = [c for c in checks if not c[1]]
     print(f"\n{'ALL PASSED' if not failed else f'{len(failed)} FAILED'} "
           f"({len(checks)-len(failed)}/{len(checks)})")
