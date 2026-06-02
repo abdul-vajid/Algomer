@@ -144,17 +144,42 @@ export interface TradePlan {
   symbol: string;
   timeframe: string;
   price: number;
+  direction: "long" | "short" | "none";
+  trend: string;
+  verdict: "take" | "wait";
+  confidence: number;
+  analysis: string;
+  ai_used: boolean;
   mood: { score: number; label: string; advice: string; rsi: number };
-  buy_zone: [number, number];
-  target_zone: [number, number];
+  entry_zone: [number, number] | null;
+  target_zone: [number, number] | null;
   stop: number | null;
-  entry: number;
+  entry: number | null;
   risk_reward: number | null;
   position: { qty: number; notional: number; risk_amount: number; capped: boolean };
   supports: { lo: number; hi: number; mid: number; touches: number }[];
   resistances: { lo: number; hi: number; mid: number; touches: number }[];
-  rationale: string;
   warnings: string[];
+}
+
+export interface Position {
+  id: string;
+  symbol: string;
+  direction: "long" | "short";
+  leverage: number;
+  entry_price: number;
+  qty: number;
+  margin: number;
+  notional: number;
+  stop: number | null;
+  target: number | null;
+  liquidation: number | null;
+  status: "open" | "closed";
+  mark_price: number;
+  pnl: number;
+  return_pct: number;
+  opened_at: string;
+  closed_at: string | null;
 }
 
 // strategy rules (position-target) — distinct from signal rules

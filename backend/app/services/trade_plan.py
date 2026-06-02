@@ -118,78 +118,137 @@ def build_trade_plan(
     if len(df) < 30:
         raise ValueError("Not enough price history for a plan")
 
-    price = float(df["close"].iloc[-1])
-    tol = 0.006
-    candidates = _swings(df) + _round_levels(price)
-    zones = _cluster(candidates, tol)
+    from . import ai
 
+    close = df["close"]
+    price = float(close.iloc[-1])
+    candle_close = pd.Timestamp(df["open_time"].iloc[-1]).isoformat()
+
+    candidates = _swings(df) + _round_levels(price)
+    zones = _cluster(candidates, 0.006)
     supports = sorted([z for z in zones if z["mid"] < price * 0.999], key=lambda z: -z["mid"])
     resistances = sorted([z for z in zones if z["mid"] > price * 1.001], key=lambda z: z["mid"])
 
+    # --- trend / bias (direction) ---------------------------------------
+    e20 = float(ind.ema(close, 20).iloc[-1])
+    e50 = float(ind.ema(close, 50).iloc[-1]) if len(close) >= 50 else float(close.mean())
+    sma50 = float(ind.sma(close, 50).iloc[-1]) if len(close) >= 50 else float(close.mean())
+    if price > sma50 and e20 > e50:
+        trend, direction = "uptrend", "long"
+    elif price < sma50 and e20 < e50:
+        trend, direction = "downtrend", "short"
+    else:
+        trend, direction = "range", "none"
+
     warnings: list[str] = []
-
-    # buy zone: nearest support (or "around price" if none below)
-    if supports:
-        buy = supports[0]
-        buy_zone = [buy["lo"], buy["hi"]]
-    else:
-        buy_zone = [round(price * 0.99, 6), round(price * 1.005, 6)]
-        warnings.append("No clear support below — price is near recent lows; entry is higher-risk.")
-
-    entry = price if buy_zone[0] <= price <= buy_zone[1] else round((buy_zone[0] + buy_zone[1]) / 2, 6)
-    # stop just below the buy-zone support — where this idea is invalidated
-    stop = round(buy_zone[0] * 0.995, 6)
-
-    # target: nearest *meaningful* resistance (>=1.2% above entry), else a
-    # measured move so the reward isn't trivially small
-    meaningful = [z for z in resistances if z["mid"] >= entry * 1.012]
-    if meaningful:
-        tgt = meaningful[0]
-        target_zone = [tgt["lo"], tgt["hi"]]
-    else:
-        target_zone = [round(entry * 1.05, 6), round(entry * 1.08, 6)]
-        if not resistances:
-            warnings.append("No overhead resistance (blue sky) — target is an estimated measured move.")
-        else:
-            warnings.append("Nearest resistance is very close — target shown is an estimated measured move.")
-
-    risk_per_unit = entry - stop
-    target_mid = (target_zone[0] + target_zone[1]) / 2
-    rr = round((target_mid - entry) / risk_per_unit, 2) if risk_per_unit > 0 else None
-    if rr is not None and rr < 1:
-        warnings.append("Reward is smaller than risk here (R:R < 1) — a poor setup; consider waiting.")
-
     risk_amount = capital * risk_pct / 100.0
-    if risk_per_unit > 0:
-        qty = risk_amount / risk_per_unit
-        notional = qty * entry
-        capped = notional > capital
-        if capped:
-            qty = capital / entry
-            notional = capital
+    entry_zone = target_zone = None
+    entry = stop = rr = None
+    qty = notional = 0.0
+    capped = False
+
+    if direction == "long":
+        if supports:
+            entry_zone = [supports[0]["lo"], supports[0]["hi"]]
+        else:
+            entry_zone = [round(price * 0.99, 6), round(price * 1.005, 6)]
+            warnings.append("No clear support below — entry is higher-risk.")
+        entry = price if entry_zone[0] <= price <= entry_zone[1] else round(sum(entry_zone) / 2, 6)
+        stop = round(entry_zone[0] * 0.995, 6)
+        meaningful = [z for z in resistances if z["mid"] >= entry * 1.012]
+        target_zone = [meaningful[0]["lo"], meaningful[0]["hi"]] if meaningful else [round(entry * 1.05, 6), round(entry * 1.08, 6)]
+        if not meaningful:
+            warnings.append("Nearest resistance is close/absent — target is an estimated measured move.")
+        risk_per_unit = entry - stop
+        tgt_mid = sum(target_zone) / 2
+        rr = round((tgt_mid - entry) / risk_per_unit, 2) if risk_per_unit > 0 else None
+
+    elif direction == "short":
+        if resistances:
+            entry_zone = [resistances[0]["lo"], resistances[0]["hi"]]
+        else:
+            entry_zone = [round(price * 0.995, 6), round(price * 1.01, 6)]
+            warnings.append("No clear resistance above — short entry is higher-risk.")
+        entry = price if entry_zone[0] <= price <= entry_zone[1] else round(sum(entry_zone) / 2, 6)
+        stop = round(entry_zone[1] * 1.005, 6)
+        meaningful = [z for z in supports if z["mid"] <= entry * 0.988]
+        target_zone = [meaningful[0]["lo"], meaningful[0]["hi"]] if meaningful else [round(entry * 0.92, 6), round(entry * 0.95, 6)]
+        if not meaningful:
+            warnings.append("Nearest support is close/absent — target is an estimated measured move.")
+        risk_per_unit = stop - entry
+        tgt_mid = sum(target_zone) / 2
+        rr = round((entry - tgt_mid) / risk_per_unit, 2) if risk_per_unit > 0 else None
     else:
-        qty, notional, capped = 0.0, 0.0, False
+        warnings.append("No clear trend (price is ranging/chopping) — no high-quality trade right now.")
+
+    if entry is not None and stop is not None:
+        rpu = abs(entry - stop)
+        if rpu > 0:
+            qty = risk_amount / rpu
+            notional = qty * entry
+            if notional > capital:
+                qty, notional, capped = capital / entry, capital, True
 
     mood = _mood(df)
 
-    sup_txt = (f"support around ${buy_zone[0]:,.4g}–${buy_zone[1]:,.4g} "
-               f"(reacted {supports[0]['touches']}× before)") if supports else "no clear support below"
-    res_txt = (f"resistance at ${target_zone[0]:,.4g}–${target_zone[1]:,.4g}") if resistances else "no overhead resistance"
-    rationale = (
-        f"{symbol} is trading near {sup_txt}; {res_txt}. "
-        f"Risk/reward on this plan is {rr if rr is not None else 'n/a'}:1. "
-        f"Market mood is {mood['label'].lower()} (RSI {mood['rsi']}). {mood['advice']} "
-        f"Decide your exit (stop + target) before entering, and size so a loss is only "
-        f"{risk_pct:g}% of capital."
-    )
+    # recent ("old data") context for the analyst
+    win = close.tail(120)
+    hi_n, lo_n = float(df["high"].tail(120).max()), float(df["low"].tail(120).min())
+    look = min(14, len(close) - 1)
+    change_14 = round((price / float(close.iloc[-1 - look]) - 1) * 100, 1) if look > 0 else 0.0
+
+    # deterministic verdict/confidence (fallback if AI unavailable)
+    det_verdict = "take" if (direction != "none" and rr is not None and rr >= 1.5) else "wait"
+    conf = 45
+    if rr is not None:
+        conf += 18 if rr >= 2 else 8 if rr >= 1.5 else -10
+    if direction == "long" and mood["score"] >= 75:
+        conf -= 15
+    if direction == "short" and mood["score"] <= 25:
+        conf -= 15
+    if entry_zone and direction != "none":
+        touches = (supports[0]["touches"] if direction == "long" and supports else
+                   resistances[0]["touches"] if direction == "short" and resistances else 1)
+        conf += min(12, touches * 4)
+    conf = max(5, min(95, conf))
+
+    facts = {
+        "symbol": symbol, "timeframe": timeframe, "price": round(price, 6),
+        "trend": trend, "proposed_direction": direction,
+        "entry_zone": entry_zone, "target_zone": target_zone, "stop": stop,
+        "risk_reward": rr, "mood": {"score": mood["score"], "label": mood["label"], "rsi": mood["rsi"]},
+        "supports": [{"lo": z["lo"], "hi": z["hi"], "touches": z["touches"]} for z in supports[:3]],
+        "resistances": [{"lo": z["lo"], "hi": z["hi"], "touches": z["touches"]} for z in resistances[:3]],
+        "recent": {"high_120": round(hi_n, 6), "low_120": round(lo_n, 6),
+                    "pct_from_high": round((price / hi_n - 1) * 100, 1) if hi_n else 0.0,
+                    "change_last_14_bars_pct": change_14},
+        "deterministic_verdict": det_verdict,
+    }
+    ai_out = ai.analyze(facts, f"{symbol}|{timeframe}|{candle_close}|{direction}")
+
+    if ai_out:
+        verdict, confidence, analysis, ai_used = ai_out["verdict"], ai_out["confidence"], ai_out["analysis"], True
+    else:
+        verdict, confidence, ai_used = det_verdict, conf, False
+        dirn = {"long": "long (buy)", "short": "short (sell)", "none": "no trade"}[direction]
+        analysis = (
+            f"{symbol} is in a {trend}; bias is {dirn}. "
+            + (f"Risk/reward ~{rr}:1. " if rr is not None else "")
+            + f"Market mood is {mood['label'].lower()} (RSI {mood['rsi']}). {mood['advice']} "
+            + ("This looks like a reasonable setup — stick to the stop and size for a "
+               f"{risk_pct:g}% max loss." if verdict == "take"
+               else "Not a high-quality setup right now; waiting is often the better trade.")
+        )
 
     return {
         "symbol": symbol, "timeframe": timeframe, "price": round(price, 6),
+        "direction": direction, "trend": trend,
+        "verdict": verdict, "confidence": confidence, "analysis": analysis, "ai_used": ai_used,
         "mood": mood,
-        "buy_zone": buy_zone, "target_zone": target_zone, "stop": stop, "entry": entry,
+        "entry_zone": entry_zone, "target_zone": target_zone, "stop": stop, "entry": entry,
         "risk_reward": rr,
         "position": {"qty": round(qty, 8), "notional": round(notional, 2),
                      "risk_amount": round(risk_amount, 2), "capped": capped},
         "supports": supports[:3], "resistances": resistances[:3],
-        "rationale": rationale, "warnings": warnings,
+        "warnings": warnings,
     }

@@ -194,14 +194,49 @@ class TradePlanOut(BaseModel):
     symbol: str
     timeframe: str
     price: float
+    direction: str            # long | short | none
+    trend: str
+    verdict: str              # take | wait
+    confidence: int
+    analysis: str
+    ai_used: bool
     mood: MoodOut
-    buy_zone: list[float]
-    target_zone: list[float]
+    entry_zone: Optional[list[float]]
+    target_zone: Optional[list[float]]
     stop: Optional[float]
-    entry: float
+    entry: Optional[float]
     risk_reward: Optional[float]
     position: PlanPosition
     supports: list[ZoneOut]
     resistances: list[ZoneOut]
-    rationale: str
     warnings: list[str]
+
+
+class PositionCreate(BaseModel):
+    symbol: str = Field(..., examples=["BTC/USDT"])
+    direction: Literal["long", "short"]
+    margin: float = Field(..., gt=0, description="capital committed (USDT)")
+    leverage: float = Field(1.0, ge=1, le=50)
+    stop: Optional[float] = None
+    target: Optional[float] = None
+    plan: Optional[dict[str, Any]] = None
+
+
+class PositionOut(BaseModel):
+    id: str
+    symbol: str
+    direction: str
+    leverage: float
+    entry_price: float
+    qty: float
+    margin: float
+    notional: float
+    stop: Optional[float]
+    target: Optional[float]
+    liquidation: Optional[float]
+    status: str
+    mark_price: float
+    pnl: float
+    return_pct: float
+    opened_at: str
+    closed_at: Optional[str]

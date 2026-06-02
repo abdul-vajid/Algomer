@@ -111,8 +111,21 @@ def main() -> None:
         check("delete alert", r.status_code == 204)
 
     r = client.get("/api/v1/trade-plan", params={"symbol": "BTC/USDT", "timeframe": "1h"}, headers=H)
-    tp_ok = r.status_code == 200 and "buy_zone" in r.json() and "mood" in r.json()
-    check("trade plan", tp_ok, f"R:R {r.json().get('risk_reward')} mood {r.json().get('mood',{}).get('label')}" if tp_ok else r.text[:120])
+    tp_ok = r.status_code == 200 and "direction" in r.json() and "verdict" in r.json()
+    j = r.json()
+    check("trade plan (AI)", tp_ok, f"{j.get('direction')}/{j.get('verdict')} conf {j.get('confidence')} ai={j.get('ai_used')}" if tp_ok else r.text[:120])
+
+    # take a leveraged paper trade, then exit it
+    r = client.post("/api/v1/positions", headers=H, json={"symbol": "BTC/USDT", "direction": "long", "margin": 200, "leverage": 5})
+    pos_ok = r.status_code == 201 and len(r.json()) >= 1
+    pid = next((p["id"] for p in r.json() if p["status"] == "open"), None) if pos_ok else None
+    check("take trade (5x long)", bool(pid))
+    r = client.get("/api/v1/positions", headers=H)
+    check("list positions", r.status_code == 200 and any(p["id"] == pid for p in r.json()))
+    if pid:
+        r = client.post(f"/api/v1/positions/{pid}/close", headers=H)
+        closed = next((p for p in r.json() if p["id"] == pid), None)
+        check("exit position", r.status_code == 200 and closed and closed["status"] == "closed", f"pnl {closed['pnl'] if closed else '?'}")
 
     # strategies + paper trading
     r = client.post("/api/v1/strategies", headers=H, json={

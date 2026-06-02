@@ -14,6 +14,7 @@ from .api import (
     routes_alerts,
     routes_backtests,
     routes_market,
+    routes_positions,
     routes_signals,
     routes_strategies,
     routes_trade_plan,
@@ -42,6 +43,7 @@ app.include_router(routes_backtests.router)
 app.include_router(routes_alerts.router)
 app.include_router(routes_strategies.router)
 app.include_router(routes_trade_plan.router)
+app.include_router(routes_positions.router)
 
 
 @app.get("/healthz", tags=["health"])
