@@ -55,9 +55,8 @@ export function TradingChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<SeriesType> | null>(null);
-  const candlesRef = useRef<CandleOut[]>(candles);
   const lastReset = useRef<string>("");
-  candlesRef.current = candles;
+  const lastBarTime = useRef<number>(-1);
 
   // create chart + series (recreate on chart-type change)
   useEffect(() => {
@@ -97,9 +96,9 @@ export function TradingChart({
             lineWidth: 2,
           });
 
-    seriesRef.current.setData(toData(candlesRef.current, type));
-    chart.timeScale().fitContent();
-    lastReset.current = resetKey;
+    // force the data effect to do a full setData (don't seed from stale props)
+    lastReset.current = "";
+    lastBarTime.current = -1;
 
     return () => {
       chart.remove();
@@ -109,23 +108,31 @@ export function TradingChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [type]);
 
-  // data updates: full reset on new symbol/timeframe, else live-update last bar
+  // data updates: full setData on a new dataset (symbol/timeframe), else
+  // live-update the last bar. Guarded so update() never gets an out-of-order
+  // time (which lightweight-charts rejects).
   useEffect(() => {
     const s = seriesRef.current;
-    if (!s) return;
-    if (resetKey !== lastReset.current) {
+    if (!s || !candles.length) return;
+
+    const data = toData(candles, type);
+    const newLast = data[data.length - 1].time as number;
+    const isNewDataset = resetKey !== lastReset.current;
+
+    if (isNewDataset || newLast < lastBarTime.current) {
       // price precision based on magnitude (BTC ~2dp, POL ~5dp)
       const maxv = Math.max(...candles.map((c) => c.high || c.close), 0);
       const precision = maxv >= 100 ? 2 : maxv >= 1 ? 3 : maxv >= 0.01 ? 5 : 6;
       s.applyOptions({
         priceFormat: { type: "price", precision, minMove: 1 / 10 ** precision },
       });
-      s.setData(toData(candles, type));
+      s.setData(data);
       chartRef.current?.timeScale().fitContent();
       lastReset.current = resetKey;
-    } else if (candles.length) {
+    } else {
       s.update(toBar(candles[candles.length - 1], type) as never);
     }
+    lastBarTime.current = newLast;
   }, [candles, resetKey, type]);
 
   return <div ref={containerRef} className="h-full w-full" />;

@@ -61,6 +61,12 @@ export default function MarketsPage() {
     return () => clearInterval(id);
   }, [user, loadPrices]);
 
+  // clear candles immediately on symbol/timeframe change so the chart never
+  // sees stale data from the previous selection (avoids out-of-order updates)
+  useEffect(() => {
+    setCandles([]);
+  }, [symbol, timeframe]);
+
   useEffect(() => {
     if (!user) return;
     loadCandles();
@@ -124,7 +130,7 @@ export default function MarketsPage() {
             <div className="px-3 py-2 text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-800 shrink-0">
               Watchlist
             </div>
-            <ul className="flex-1 min-h-0 overflow-y-auto">
+            <ul className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
               {prices.map((p) => {
                 const sel = p.symbol === symbol;
                 const pUp = p.change_pct_24h >= 0;
@@ -195,15 +201,9 @@ export default function MarketsPage() {
               </div>
             </div>
 
-            {/* chart grows to fill */}
+            {/* chart grows to fill (persistent — updates in place) */}
             <div className="flex-1 min-h-0">
-              {liveCandles.length ? (
-                <TradingChart candles={liveCandles} type={chartType} resetKey={`${symbol}-${timeframe}`} />
-              ) : (
-                <div className="h-full grid place-items-center text-sm text-neutral-600">
-                  No candle data for {symbol} {timeframe} yet.
-                </div>
-              )}
+              <TradingChart candles={liveCandles} type={chartType} resetKey={`${symbol}-${timeframe}`} />
             </div>
 
             {current && (
