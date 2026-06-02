@@ -6,11 +6,31 @@ import psycopg
 import requests
 from fastapi import APIRouter, HTTPException, Query
 
-from ..services.market_data import fetch_ticker
+from ..services.market_data import fetch_ticker, fetch_tickers
 from .deps import CurrentUser, DbConn
 from .schemas import CandleOut, PriceOut, SymbolOut
 
 router = APIRouter(prefix="/api/v1/market", tags=["market"])
+
+
+@router.get("/prices", response_model=list[PriceOut])
+def get_prices(user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
+    """Live prices for all seeded symbols in one call (watchlist)."""
+    rows = conn.execute(
+        "select canonical, exchange_sym from symbols where active order by canonical"
+    ).fetchall()
+    by_sym = {ex: canon for canon, ex in rows}
+    try:
+        tickers = fetch_tickers(list(by_sym.keys()))
+    except requests.RequestException:
+        raise HTTPException(503, "Upstream price feed unavailable")
+    out = []
+    for ex_sym, t in tickers.items():
+        canon = by_sym.get(ex_sym)
+        if canon:
+            out.append(PriceOut(symbol=canon, **t))
+    out.sort(key=lambda p: p.symbol)
+    return out
 
 
 @router.get("/price", response_model=PriceOut)

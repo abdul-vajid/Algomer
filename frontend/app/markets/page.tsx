@@ -1,28 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
-import { PriceChart } from "@/components/PriceChart";
-import { CandleChart } from "@/components/CandleChart";
+import { TradingChart } from "@/components/TradingChart";
 import { InfoButton } from "@/components/InfoButton";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
-import { CandleOut, PriceOut, SymbolOut } from "@/lib/types";
+import { CandleOut, PriceOut } from "@/lib/types";
 
-const PRICE_MS = 15_000; // live price refresh
-const CANDLE_MS = 60_000; // candle refresh
-const TIMEFRAMES = ["1h", "1d"];
+const PRICES_MS = 12_000; // watchlist + header price refresh
+const CANDLE_MS = 20_000; // chart candle refresh
+const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"];
+const TF_LIMIT: Record<string, number> = {
+  "1m": 300, "5m": 300, "15m": 300, "1h": 240, "4h": 180, "1d": 180,
+};
 
 export default function MarketsPage() {
   const user = useUser();
   const router = useRouter();
 
-  const [symbols, setSymbols] = useState<SymbolOut[]>([]);
   const [symbol, setSymbol] = useState("BTC/USDT");
   const [timeframe, setTimeframe] = useState("1h");
   const [chartType, setChartType] = useState<"candles" | "area">("candles");
-  const [price, setPrice] = useState<PriceOut | null>(null);
+  const [prices, setPrices] = useState<PriceOut[]>([]);
   const [candles, setCandles] = useState<CandleOut[]>([]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,26 +32,21 @@ export default function MarketsPage() {
     if (user === null) router.replace("/login");
   }, [user, router]);
 
-  useEffect(() => {
-    if (!user) return;
-    apiFetch<SymbolOut[]>("/api/v1/market/symbols").then(setSymbols).catch(() => {});
-  }, [user]);
-
-  const loadPrice = useCallback(async () => {
+  const loadPrices = useCallback(async () => {
     try {
-      const p = await apiFetch<PriceOut>(`/api/v1/market/price?symbol=${encodeURIComponent(symbol)}`);
-      setPrice(p);
+      const p = await apiFetch<PriceOut[]>("/api/v1/market/prices");
+      setPrices(p);
       setUpdatedAt(new Date());
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Price feed error");
     }
-  }, [symbol]);
+  }, []);
 
   const loadCandles = useCallback(async () => {
     try {
       const c = await apiFetch<CandleOut[]>(
-        `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${timeframe === "1h" ? 168 : 90}`,
+        `/api/v1/market/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&limit=${TF_LIMIT[timeframe] ?? 240}`,
       );
       setCandles(c);
     } catch {
@@ -58,15 +54,13 @@ export default function MarketsPage() {
     }
   }, [symbol, timeframe]);
 
-  // poll price
   useEffect(() => {
     if (!user) return;
-    loadPrice();
-    const id = setInterval(loadPrice, PRICE_MS);
+    loadPrices();
+    const id = setInterval(loadPrices, PRICES_MS);
     return () => clearInterval(id);
-  }, [user, loadPrice]);
+  }, [user, loadPrices]);
 
-  // poll candles
   useEffect(() => {
     if (!user) return;
     loadCandles();
@@ -74,124 +68,150 @@ export default function MarketsPage() {
     return () => clearInterval(id);
   }, [user, loadCandles]);
 
-  // tick "updated Ns ago"
+  // tick the "updated Ns ago" label
   const [, force] = useState(0);
-  const tick = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
-    tick.current = setInterval(() => force((x) => x + 1), 1000);
-    return () => {
-      if (tick.current) clearInterval(tick.current);
-    };
+    const id = setInterval(() => force((x) => x + 1), 1000);
+    return () => clearInterval(id);
   }, []);
 
   if (!user) return <div className="py-32 text-center text-neutral-500">Loading…</div>;
 
-  // area chart: stored closes + live price appended as the latest point
-  const points = candles.map((c) => ({ t: c.open_time, value: c.close }));
-  if (price && points.length) points.push({ t: new Date().toISOString(), value: price.price });
+  const current = prices.find((p) => p.symbol === symbol);
 
-  // candle chart: update the latest candle's close (and H/L) with the live price
+  // live-update the last candle's close with the current price
   const liveCandles = candles.map((c) => ({ ...c }));
-  if (price && liveCandles.length) {
+  if (current && liveCandles.length) {
     const last = liveCandles[liveCandles.length - 1];
-    last.close = price.price;
-    last.high = Math.max(last.high, price.price);
-    last.low = Math.min(last.low, price.price);
+    last.close = current.price;
+    last.high = Math.max(last.high, current.price);
+    last.low = Math.min(last.low, current.price);
   }
 
-  const up = (price?.change_pct_24h ?? 0) >= 0;
+  const up = (current?.change_pct_24h ?? 0) >= 0;
   const ago = updatedAt ? Math.max(0, Math.round((Date.now() - updatedAt.getTime()) / 1000)) : null;
+  const fmtPrice = (v: number) =>
+    v >= 1
+      ? v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 })
+      : v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 
   return (
     <>
       <Nav />
-      <main className="mx-auto max-w-5xl px-4 py-8 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <select
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              className="rounded-md bg-neutral-900 border border-neutral-700 px-3 py-2 text-sm focus:border-emerald-500 outline-none"
-            >
-              {symbols.map((s) => (
-                <option key={s.canonical} value={s.canonical}>{s.canonical}</option>
-              ))}
-            </select>
-            <div className="flex rounded-md border border-neutral-700 overflow-hidden">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setTimeframe(tf)}
-                  className={`px-3 py-2 text-sm transition ${
-                    timeframe === tf ? "bg-emerald-500 text-neutral-950" : "text-neutral-400 hover:bg-neutral-800"
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-            <div className="flex rounded-md border border-neutral-700 overflow-hidden">
-              {(["candles", "area"] as const).map((ct) => (
-                <button
-                  key={ct}
-                  onClick={() => setChartType(ct)}
-                  className={`px-3 py-2 text-sm capitalize transition ${
-                    chartType === ct ? "bg-emerald-500 text-neutral-950" : "text-neutral-400 hover:bg-neutral-800"
-                  }`}
-                >
-                  {ct}
-                </button>
-              ))}
-            </div>
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        <div className="flex items-center justify-between mb-4">
+          <h1 className="text-lg font-semibold flex items-center gap-2">
+            Markets
             <InfoButton
               title="Markets"
-              text="Live price is fetched from Binance every 15s; candles refresh every 60s (polling, not websockets). Green = price up over the window, red = down. Switch between candlesticks (open/high/low/close per period) and a smoothed area line."
+              text="Pick a coin on the left, a timeframe up top, and candles or area. The chart is interactive — drag to pan, scroll/pinch to zoom, hover for the crosshair. Live prices come from Binance (polled, not websockets); the latest candle updates in place as the price moves."
             />
-          </div>
+          </h1>
           <div className="text-xs text-neutral-500 flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             {ago === null ? "connecting…" : `live · updated ${ago}s ago`}
           </div>
         </div>
 
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        {error && <p className="text-sm text-red-400 mb-3">{error}</p>}
 
-        {/* Live price header */}
-        <div className="flex items-end gap-4">
-          <div>
-            <div className="text-sm text-neutral-500">{symbol}</div>
-            <div className="text-3xl font-semibold tabular-nums">
-              {price ? price.price.toLocaleString("en-US", { style: "currency", currency: "USD" }) : "—"}
+        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
+          {/* Left: coin watchlist */}
+          <aside className="rounded-xl border border-neutral-800 bg-neutral-900/40 overflow-hidden h-fit">
+            <div className="px-3 py-2 text-xs uppercase tracking-wide text-neutral-500 border-b border-neutral-800">
+              Watchlist
             </div>
-          </div>
-          {price && (
-            <div className={`pb-1 text-sm font-medium ${up ? "text-emerald-400" : "text-red-400"}`}>
-              {up ? "▲" : "▼"} {Math.abs(price.change_pct_24h).toFixed(2)}% <span className="text-neutral-500">24h</span>
-            </div>
-          )}
-        </div>
+            <ul>
+              {prices.map((p) => {
+                const sel = p.symbol === symbol;
+                const pUp = p.change_pct_24h >= 0;
+                return (
+                  <li key={p.symbol}>
+                    <button
+                      onClick={() => setSymbol(p.symbol)}
+                      className={`w-full flex items-center justify-between px-3 py-2.5 text-left transition border-l-2 ${
+                        sel
+                          ? "bg-neutral-800/60 border-emerald-400"
+                          : "border-transparent hover:bg-neutral-800/30"
+                      }`}
+                    >
+                      <div>
+                        <div className="text-sm font-medium">{p.symbol.replace("/USDT", "")}</div>
+                        <div className="text-xs text-neutral-500">{fmtPrice(p.price)}</div>
+                      </div>
+                      <div className={`text-xs font-medium ${pUp ? "text-emerald-400" : "text-red-400"}`}>
+                        {pUp ? "▲" : "▼"} {Math.abs(p.change_pct_24h).toFixed(2)}%
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+              {prices.length === 0 && (
+                <li className="px-3 py-4 text-sm text-neutral-500">Loading coins…</li>
+              )}
+            </ul>
+          </aside>
 
-        {/* Chart */}
-        <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
-          {chartType === "candles" ? (
-            <CandleChart candles={liveCandles} />
-          ) : (
-            <PriceChart points={points} />
-          )}
-          <div className="flex justify-between text-xs text-neutral-600 mt-2">
-            <span>{timeframe === "1h" ? "Last 7 days · 1h candles" : "Last 90 days · daily candles"}</span>
-            {price && (
-              <span>
-                24h H {price.high_24h.toLocaleString()} · L {price.low_24h.toLocaleString()}
-              </span>
+          {/* Right: chart */}
+          <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div className="flex items-end gap-3">
+                <div>
+                  <div className="text-sm text-neutral-500">{symbol}</div>
+                  <div className="text-2xl font-semibold tabular-nums">
+                    {current ? fmtPrice(current.price) : "—"}
+                  </div>
+                </div>
+                {current && (
+                  <div className={`pb-1 text-sm font-medium ${up ? "text-emerald-400" : "text-red-400"}`}>
+                    {up ? "▲" : "▼"} {Math.abs(current.change_pct_24h).toFixed(2)}%{" "}
+                    <span className="text-neutral-500">24h</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="flex rounded-md border border-neutral-700 overflow-hidden">
+                  {TIMEFRAMES.map((tf) => (
+                    <button
+                      key={tf}
+                      onClick={() => setTimeframe(tf)}
+                      className={`px-2.5 py-1.5 text-xs transition ${
+                        timeframe === tf ? "bg-emerald-500 text-neutral-950" : "text-neutral-400 hover:bg-neutral-800"
+                      }`}
+                    >
+                      {tf}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex rounded-md border border-neutral-700 overflow-hidden">
+                  {(["candles", "area"] as const).map((ct) => (
+                    <button
+                      key={ct}
+                      onClick={() => setChartType(ct)}
+                      className={`px-2.5 py-1.5 text-xs capitalize transition ${
+                        chartType === ct ? "bg-emerald-500 text-neutral-950" : "text-neutral-400 hover:bg-neutral-800"
+                      }`}
+                    >
+                      {ct}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <TradingChart
+              candles={liveCandles}
+              type={chartType}
+              resetKey={`${symbol}-${timeframe}`}
+            />
+
+            {current && (
+              <div className="text-xs text-neutral-600 mt-2">
+                24h high {fmtPrice(current.high_24h)} · low {fmtPrice(current.low_24h)} · drag to pan, scroll to zoom
+              </div>
             )}
-          </div>
-        </section>
-
-        <p className="text-xs text-neutral-600">
-          Price is fetched live from Binance every {PRICE_MS / 1000}s; candles refresh
-          every {CANDLE_MS / 1000}s. Real market data, polled (no websockets).
-        </p>
+          </section>
+        </div>
       </main>
     </>
   );

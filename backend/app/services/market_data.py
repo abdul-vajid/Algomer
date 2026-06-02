@@ -37,6 +37,15 @@ DEFAULT_SYMBOLS: list[tuple[str, str, str, str]] = [
 ]
 
 
+def _ticker_fields(t: dict) -> dict:
+    return {
+        "price": float(t["lastPrice"]),
+        "change_pct_24h": float(t["priceChangePercent"]),
+        "high_24h": float(t["highPrice"]),
+        "low_24h": float(t["lowPrice"]),
+    }
+
+
 def fetch_ticker(exchange_sym: str) -> dict:
     """Live 24h ticker from Binance (real-time, public). Always-current price."""
     resp = requests.get(
@@ -45,13 +54,21 @@ def fetch_ticker(exchange_sym: str) -> dict:
         timeout=10,
     )
     resp.raise_for_status()
-    t = resp.json()
-    return {
-        "price": float(t["lastPrice"]),
-        "change_pct_24h": float(t["priceChangePercent"]),
-        "high_24h": float(t["highPrice"]),
-        "low_24h": float(t["lowPrice"]),
-    }
+    return _ticker_fields(resp.json())
+
+
+def fetch_tickers(exchange_syms: list[str]) -> dict[str, dict]:
+    """Live tickers for many symbols in one request (for the watchlist)."""
+    import json
+
+    resp = requests.get(
+        f"{BINANCE_BASE}/api/v3/ticker/24hr",
+        # Binance rejects spaces in the JSON array — use compact separators.
+        params={"symbols": json.dumps(exchange_syms, separators=(",", ":"))},
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return {t["symbol"]: _ticker_fields(t) for t in resp.json()}
 
 
 def seed_symbols(conn: psycopg.Connection) -> dict[str, int]:

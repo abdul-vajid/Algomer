@@ -27,7 +27,7 @@ DAYS_BY_TF = {"1m": 1, "5m": 2, "15m": 3, "1h": 3, "4h": 10, "1d": 5}
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--timeframes", nargs="+", default=["1h", "1d"])
+    ap.add_argument("--timeframes", nargs="+", default=["1m", "5m", "15m", "1h", "4h", "1d"])
     ap.add_argument("--signal-lookback", type=int, default=30)
     args = ap.parse_args()
 

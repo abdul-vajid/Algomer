@@ -66,6 +66,9 @@ def main() -> None:
     r = client.get("/api/v1/market/price", params={"symbol": "BTC/USDT"}, headers=H)
     price_ok = r.status_code == 200 and r.json().get("price", 0) > 0
     check("live price", price_ok, f"${r.json().get('price'):,} ({r.json().get('change_pct_24h')}% 24h)" if price_ok else r.text[:120])
+    r = client.get("/api/v1/market/prices", headers=H)
+    prices_ok = r.status_code == 200 and len(r.json()) >= 1
+    check("batch prices (watchlist)", prices_ok, f"{len(r.json())} coins" if prices_ok else r.text[:120])
 
     r = client.get("/api/v1/signals/latest", params={"symbol": "BTC/USDT"}, headers=H)
     latest_ok = r.status_code == 200 and len(r.json()) >= 1
