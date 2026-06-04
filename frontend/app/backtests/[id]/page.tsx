@@ -100,9 +100,9 @@ export default function BacktestPage() {
             )}
 
             {/* high trade-count / fee warning */}
-            {m && (m.num_trades > 100 || (m.fee_drag_pct ?? 0) > 25) && (
+            {m && (m.num_trades > 100 || (m.fee_drag_pct ?? 0) > 30) && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-300">
-                ⚠️ Warning: {m.num_trades} trades generated{m.fee_drag_pct != null ? ` (fees ate ${m.fee_drag_pct.toFixed(0)}% of starting capital)` : ""}.
+                ⚠️ Warning: {m.num_trades} trades generated{m.fee_drag_pct != null ? ` (fees ate ${m.fee_drag_pct.toFixed(0)}% of gross profit)` : ""}.
                 A high trade count can significantly hurt real performance through fees and slippage — favour fewer, higher-quality trades.
               </div>
             )}

@@ -176,6 +176,14 @@ def _intraday_metrics(result, start_capital: float) -> dict:
         cur = cur + 1 if p < 0 else 0
         mc = max(mc, cur)
     n = len(trades)
+    net_profit = float(eq.iloc[-1]) - start_capital
+    gross_profit = net_profit + total_fees  # what you'd have made without fees
+    # fee drag = fees as a share of the gross profit they ate into. For a
+    # losing strategy where even pre-fee it lost, fall back to fees vs stake.
+    if gross_profit > 0:
+        fee_drag = total_fees / gross_profit * 100
+    else:
+        fee_drag = total_fees / start_capital * 100 if start_capital else 0.0
     return {
         "trades_per_day": round(n / elapsed_days, 2),
         "avg_hold_hours": round(sum(holds) / len(holds), 1) if holds else None,
@@ -184,7 +192,7 @@ def _intraday_metrics(result, start_capital: float) -> dict:
         "avg_loss": round(sum(losses) / len(losses), 2) if losses else 0.0,
         "max_consecutive_losses": mc,
         "total_fees": round(total_fees, 2),
-        "fee_drag_pct": round(total_fees / start_capital * 100, 2) if start_capital else 0.0,
+        "fee_drag_pct": round(fee_drag, 2),
         "elapsed_days": round(elapsed_days, 1),
     }
 

@@ -42,13 +42,33 @@ def _model() -> str:
 
 _REVIEW_SYSTEM = (
     "You are a quantitative trading mentor reviewing a backtest for a beginner. "
-    "Given the config and result metrics, write a candid 3-5 sentence verdict: is "
-    "this strategy worth trading or not, and why. Be skeptical and specific — call "
-    "out red flags: too few trades to be significant (<30), worse than buy & hold, "
-    "high fee drag, deep drawdown, long losing streaks, suspiciously high returns "
-    "(likely overfit), or reliance on leverage. End with one practical next step. "
-    "Plain English, no hype. Do not restate every number; interpret them."
+    "Write a candid 3-5 sentence verdict: is this strategy worth trading, and why. "
+    "CRITICAL: the facts include 'verdict_facts' with definitive, pre-computed "
+    "statements — you MUST stay consistent with them and never contradict them "
+    "(e.g. if it says the strategy BEAT buy & hold, do not claim it underperformed). "
+    "Interpret nuance: a low win rate with a profit factor above 1 is normal for "
+    "trend-following (a few big winners carry many small losers) — that's healthy, "
+    "not a red flag. Genuine red flags: too few trades (<30) to be significant, "
+    "LOSING to buy & hold, fees eating a large share of gross profit, deep drawdown, "
+    "long losing streaks, or a blow-up from leverage. End with one practical next "
+    "step. Plain English, no hype, no restating every number."
 )
+
+
+def _verdict_facts(f: dict) -> list[str]:
+    out = []
+    tr, bh = f.get("total_return_pct"), f.get("benchmark_return_pct")
+    if tr is not None and bh is not None:
+        out.append(f"Strategy returned {tr:.0f}% vs buy & hold {bh:.0f}% — it "
+                   + ("BEAT buy & hold." if f.get("beats_buy_hold") else "LOST to buy & hold."))
+    if f.get("num_trades") is not None:
+        out.append(f"{f['num_trades']} trades ({'enough' if f['num_trades'] >= 30 else 'too few (<30) for confidence'}).")
+    pf = f.get("profit_factor")
+    if pf is not None:
+        out.append(f"Profit factor {pf:.2f} ({'profitable' if pf > 1 else 'unprofitable'}).")
+    if f.get("fee_drag_pct") is not None:
+        out.append(f"Fees were {f['fee_drag_pct']:.0f}% of gross profit.")
+    return out
 
 
 def review_backtest(facts: dict) -> str | None:
@@ -56,6 +76,7 @@ def review_backtest(facts: dict) -> str | None:
     key = env("OPENAI_API_KEY")
     if not key:
         return None
+    payload = {**facts, "verdict_facts": _verdict_facts(facts)}
     try:
         resp = requests.post(
             "https://api.openai.com/v1/chat/completions",
@@ -64,9 +85,9 @@ def review_backtest(facts: dict) -> str | None:
                 "model": _model(),
                 "messages": [
                     {"role": "system", "content": _REVIEW_SYSTEM},
-                    {"role": "user", "content": json.dumps(facts, default=str)},
+                    {"role": "user", "content": json.dumps(payload, default=str)},
                 ],
-                "temperature": 0.4,
+                "temperature": 0.2,
                 "max_tokens": 320,
             },
             timeout=30,

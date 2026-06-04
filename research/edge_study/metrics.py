@@ -62,13 +62,13 @@ def compute_metrics(result: BacktestResult, timeframe: str) -> Metrics:
     drawdown = eq / running_max - 1.0
     max_dd = float(drawdown.min())
 
-    # Trade-level stats.
+    # Trade-level stats. Profit factor is currency-based (gross $ won / lost),
+    # consistent with avg win/avg loss — not a sum of percentage returns.
     trade_rets = [t.ret for t in result.trades]
-    wins = [r for r in trade_rets if r > 0]
-    losses = [r for r in trade_rets if r < 0]
-    win_rate = (len(wins) / len(trade_rets) * 100.0) if trade_rets else 0.0
-    gross_win = sum(wins)
-    gross_loss = abs(sum(losses))
+    win_rate = (sum(1 for r in trade_rets if r > 0) / len(trade_rets) * 100.0) if trade_rets else 0.0
+    pnls = [t.pnl for t in result.trades]
+    gross_win = sum(p for p in pnls if p > 0)
+    gross_loss = abs(sum(p for p in pnls if p < 0))
     profit_factor = (gross_win / gross_loss) if gross_loss > 0 else float("inf")
 
     time_in_market = float((result.position != 0).mean() * 100.0)
