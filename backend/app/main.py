@@ -28,7 +28,7 @@ app = FastAPI(
 )
 
 # CORS: allow the Next.js dev origin (override via ALLOWED_ORIGINS, comma-sep).
-_origins = (env("ALLOWED_ORIGINS") or "http://localhost:3000").split(",")
+_origins = (env("ALLOWED_ORIGINS") or "http://localhost:8888,http://localhost:3000").split(",")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in _origins if o.strip()],

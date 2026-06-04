@@ -48,7 +48,7 @@ uvicorn backend.app.main:app --reload --port 8000      # http://localhost:8000/d
 # (no venv? one-off: .venv/bin/uvicorn backend.app.main:app --reload --port 8000)
 
 # 2. frontend (separate terminal)
-cd frontend && npm install && npm run dev              # http://localhost:3000
+cd frontend && npm install && npm run dev              # http://localhost:8888
 ```
 
 Sign up / log in, pick a symbol + strategy, run a backtest, and view the equity
