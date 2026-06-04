@@ -299,18 +299,22 @@ def _equity_curve(equity: pd.Series, max_points: int = 2000) -> list[dict]:
 
 
 def _param_grid(rule: str) -> list[dict]:
+    """A broad grid (100+ combos for the sweepable rules) for optimisation."""
     if rule in ("ema_crossover", "macd_crossover"):
+        fasts = (3, 5, 8, 9, 10, 12, 15, 18, 20, 25, 30, 40, 50)
+        slows = (20, 26, 30, 40, 50, 60, 75, 100, 150, 200, 250, 300)
         out = []
-        for fast in (5, 8, 12, 20, 50):
-            for slow in (20, 26, 50, 100, 200):
+        for fast in fasts:
+            for slow in slows:
                 if fast < slow:
                     out.append({"fast": fast, "slow": slow} if rule == "ema_crossover"
                                else {"fast": fast, "slow": slow, "signal": 9})
         return out
     if rule == "rsi_reversion":
         return [{"period": p, "oversold": o, "overbought": 100 - o}
-                for p in (7, 14, 21) for o in (20, 25, 30)]
-    return [{}]
+                for p in (5, 7, 9, 10, 12, 14, 16, 18, 21, 25, 30)
+                for o in (10, 15, 20, 22, 25, 28, 30, 32, 35, 40)]
+    return [{}]  # buy_and_hold has no parameters to sweep
 
 
 def optimize(conn: psycopg.Connection, cfg: BacktestConfig) -> dict:

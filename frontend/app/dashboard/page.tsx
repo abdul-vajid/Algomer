@@ -250,16 +250,17 @@ export default function DashboardPage() {
           {optResults && (
             <div className="mt-4 rounded-lg border border-neutral-800 bg-neutral-950/40 p-4">
               <div className="text-sm font-medium text-neutral-300 mb-2">
-                Optimizer — top parameters by Sharpe ({rule})
+                Optimizer — {optResults.results.length} backtests of {rule}, ranked by Sharpe
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-y-auto no-scrollbar max-h-80 rounded-md border border-neutral-800">
                 <table className="w-full text-sm">
-                  <thead className="text-neutral-400 border-b border-neutral-800 text-left">
-                    <tr><Th>Params</Th><Th>Return</Th><Th>Sharpe</Th><Th>Max DD</Th><Th>Win %</Th><Th>Trades</Th></tr>
+                  <thead className="text-neutral-400 border-b border-neutral-800 text-left sticky top-0 bg-neutral-950/95">
+                    <tr><Th>#</Th><Th>Params</Th><Th>Return</Th><Th>Sharpe</Th><Th>Max DD</Th><Th>Win %</Th><Th>Trades</Th></tr>
                   </thead>
                   <tbody>
-                    {optResults.results.slice(0, 8).map((r, i) => (
-                      <tr key={i} className="border-b border-neutral-900">
+                    {optResults.results.map((r, i) => (
+                      <tr key={i} className={`border-b border-neutral-900 ${i === 0 ? "bg-emerald-500/5" : ""}`}>
+                        <Td className="text-neutral-600">{i + 1}</Td>
                         <Td className="text-neutral-300">{Object.entries(r.params).map(([k, v]) => `${k} ${v}`).join(", ") || "—"}</Td>
                         <Td className={signClass(r.return_pct)}>{pct(r.return_pct)}</Td>
                         <Td>{num(r.sharpe)}</Td>
