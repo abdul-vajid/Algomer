@@ -20,6 +20,14 @@ class BacktestRequest(BaseModel):
     lookback_days: int = Field(0, ge=0, description="0 = default window for the timeframe")
     sl_pct: float = Field(0.0, ge=0, description="stop-loss %, 0 = off")
     tp_pct: float = Field(0.0, ge=0, description="take-profit %, 0 = off")
+    direction: Literal["long", "short", "both"] = "long"
+    leverage: float = Field(1.0, ge=1, le=50)
+
+
+class OptimizeOut(BaseModel):
+    results: list[dict[str, Any]]
+    warning: str
+    range: list[str]
 
 
 class BacktestSummary(BaseModel):

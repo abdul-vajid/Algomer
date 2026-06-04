@@ -71,7 +71,7 @@ def compute_metrics(result: BacktestResult, timeframe: str) -> Metrics:
     gross_loss = abs(sum(losses))
     profit_factor = (gross_win / gross_loss) if gross_loss > 0 else float("inf")
 
-    time_in_market = float((result.position > 0).mean() * 100.0)
+    time_in_market = float((result.position != 0).mean() * 100.0)
 
     return Metrics(
         total_return_pct=total_return * 100.0,

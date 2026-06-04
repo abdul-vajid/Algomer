@@ -82,9 +82,22 @@ export default function BacktestPage() {
                 />
               </h1>
               <p className="text-sm text-neutral-500">
-                {JSON.stringify(detail.config?.params ?? {})} · run {date(detail.created_at)}
+                {String(detail.config?.timeframe ?? "")} ·{" "}
+                <span className={detail.config?.direction === "short" ? "text-red-400" : detail.config?.direction === "both" ? "text-sky-400" : "text-emerald-400"}>
+                  {String(detail.config?.direction ?? "long")}
+                </span>
+                {Number(detail.config?.leverage ?? 1) > 1 ? ` · ${detail.config?.leverage}x` : ""}
+                {" · "}{JSON.stringify(detail.config?.params ?? {})} · run {date(detail.created_at)}
               </p>
             </div>
+
+            {/* AI review */}
+            {m?.ai_review && (
+              <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+                <div className="text-xs text-violet-300/80 uppercase tracking-wide mb-1">AI review</div>
+                <p className="text-sm text-neutral-200 leading-relaxed">{m.ai_review}</p>
+              </div>
+            )}
 
             {/* vs Buy & Hold */}
             {m?.benchmark_return_pct !== undefined && m?.benchmark_return_pct !== null && (
@@ -152,13 +165,14 @@ export default function BacktestPage() {
                 <table className="w-full text-sm">
                   <thead className="text-neutral-400 border-b border-neutral-800 text-left">
                     <tr>
-                      <Th>Entry</Th><Th>Entry px</Th><Th>Exit</Th><Th>Exit px</Th>
-                      <Th>Qty</Th><Th>Fees</Th><Th>P&amp;L</Th><Th>Exit</Th>
+                      <Th>Side</Th><Th>Entry</Th><Th>Entry px</Th><Th>Exit</Th><Th>Exit px</Th>
+                      <Th>Qty</Th><Th>Fees</Th><Th>P&amp;L</Th><Th>Reason</Th>
                     </tr>
                   </thead>
                   <tbody>
                     {trades.map((t, i) => (
                       <tr key={i} className="border-b border-neutral-900">
+                        <Td className={t.side === "sell" ? "text-red-400" : "text-emerald-400"}>{t.side === "sell" ? "SHORT" : "LONG"}</Td>
                         <Td className="text-neutral-400">{date(t.entry_time)}</Td>
                         <Td>{money(t.entry_price)}</Td>
                         <Td className="text-neutral-400">{date(t.exit_time)}</Td>

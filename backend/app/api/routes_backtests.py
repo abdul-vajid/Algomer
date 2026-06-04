@@ -5,9 +5,9 @@ from __future__ import annotations
 import psycopg
 from fastapi import APIRouter, HTTPException
 
-from ..services.backtest import BacktestConfig, run_and_persist
+from ..services.backtest import BacktestConfig, optimize, run_and_persist
 from .deps import CurrentUser, DbConn
-from .schemas import BacktestDetail, BacktestRequest, BacktestSummary, TradeOut
+from .schemas import BacktestDetail, BacktestRequest, BacktestSummary, OptimizeOut, TradeOut
 
 router = APIRouter(prefix="/api/v1/backtests", tags=["backtests"])
 
@@ -25,12 +25,28 @@ def create_backtest(
         params=req.params, start_capital=req.start_capital,
         fee_bps=req.fee_bps, slippage_bps=req.slippage_bps,
         lookback_days=req.lookback_days, sl_pct=req.sl_pct, tp_pct=req.tp_pct,
+        direction=req.direction, leverage=req.leverage,
     )
     try:
         run_id, _ = run_and_persist(conn, user["id"], cfg)
     except ValueError as exc:  # unknown symbol / no data / bad rule
         raise HTTPException(422, str(exc))
     return _get_detail(conn, user["id"], run_id)
+
+
+@router.post("/optimize", response_model=OptimizeOut)
+def optimize_backtest(req: BacktestRequest, user: dict = CurrentUser, conn: psycopg.Connection = DbConn):
+    """Sweep the rule's parameters over the same window and rank them."""
+    cfg = BacktestConfig(
+        symbol=req.symbol, timeframe=req.timeframe, rule=req.rule, params=req.params,
+        start_capital=req.start_capital, fee_bps=req.fee_bps, slippage_bps=req.slippage_bps,
+        lookback_days=req.lookback_days, sl_pct=req.sl_pct, tp_pct=req.tp_pct,
+        direction=req.direction, leverage=req.leverage,
+    )
+    try:
+        return optimize(conn, cfg)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
 
 
 @router.get("", response_model=list[BacktestSummary])

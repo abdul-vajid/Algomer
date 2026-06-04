@@ -88,6 +88,23 @@ def main() -> None:
         client.delete(f"/api/v1/backtests/{sltp_id}", headers=H)
     check("backtest with SL/TP", bool(sltp_id) and bool(reasons & {"stop_loss", "take_profit"}), str(reasons))
 
+    # short + leverage backtest
+    r = client.post("/api/v1/backtests", headers=H,
+                    json={"symbol": "ETH/USDT", "timeframe": "1d", "rule": "ema_crossover",
+                          "direction": "both", "leverage": 3})
+    bid = r.json().get("id") if r.status_code == 201 else None
+    sides = set()
+    if bid:
+        sides = {t["side"] for t in client.get(f"/api/v1/backtests/{bid}/trades", headers=H).json()}
+        client.delete(f"/api/v1/backtests/{bid}", headers=H)
+    check("long/short + leverage backtest", bool(bid) and "sell" in sides, str(sides))
+
+    # optimizer
+    r = client.post("/api/v1/backtests/optimize", headers=H,
+                    json={"symbol": "BTC/USDT", "timeframe": "1d", "rule": "ema_crossover"})
+    opt_ok = r.status_code == 200 and len(r.json().get("results", [])) >= 5
+    check("optimizer", opt_ok, f"{len(r.json().get('results', []))} combos" if opt_ok else r.text[:120])
+
     r = client.post(
         "/api/v1/backtests",
         headers=H,

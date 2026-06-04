@@ -40,6 +40,43 @@ def _model() -> str:
     return env("OPENAI_MODEL") or "gpt-4o-mini"
 
 
+_REVIEW_SYSTEM = (
+    "You are a quantitative trading mentor reviewing a backtest for a beginner. "
+    "Given the config and result metrics, write a candid 3-5 sentence verdict: is "
+    "this strategy worth trading or not, and why. Be skeptical and specific — call "
+    "out red flags: too few trades to be significant (<30), worse than buy & hold, "
+    "high fee drag, deep drawdown, long losing streaks, suspiciously high returns "
+    "(likely overfit), or reliance on leverage. End with one practical next step. "
+    "Plain English, no hype. Do not restate every number; interpret them."
+)
+
+
+def review_backtest(facts: dict) -> str | None:
+    """Plain-English AI verdict on a backtest result. None if no key/unavailable."""
+    key = env("OPENAI_API_KEY")
+    if not key:
+        return None
+    try:
+        resp = requests.post(
+            "https://api.openai.com/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json={
+                "model": _model(),
+                "messages": [
+                    {"role": "system", "content": _REVIEW_SYSTEM},
+                    {"role": "user", "content": json.dumps(facts, default=str)},
+                ],
+                "temperature": 0.4,
+                "max_tokens": 320,
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"].strip()
+    except Exception:
+        return None
+
+
 def analyze(facts: dict, cache_key: str) -> dict | None:
     key = env("OPENAI_API_KEY")
     if not key:

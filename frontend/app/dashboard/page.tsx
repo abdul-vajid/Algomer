@@ -10,6 +10,7 @@ import { pct, num, date, signClass } from "@/lib/format";
 import {
   BacktestDetail,
   BacktestSummary,
+  OptimizeResult,
   RULES,
   RuleValue,
   SymbolOut,
@@ -35,6 +36,10 @@ export default function DashboardPage() {
   const [capital, setCapital] = useState(10000);
   const [slPct, setSlPct] = useState(0);
   const [tpPct, setTpPct] = useState(0);
+  const [direction, setDirection] = useState<"long" | "short" | "both">("long");
+  const [leverage, setLeverage] = useState(1);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optResults, setOptResults] = useState<OptimizeResult | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +85,13 @@ export default function DashboardPage() {
     return {};
   }
 
+  function payload() {
+    return {
+      symbol, timeframe, rule, params: params(), start_capital: capital,
+      lookback_days: lookback, sl_pct: slPct, tp_pct: tpPct, direction, leverage,
+    };
+  }
+
   async function runBacktest(e: React.FormEvent) {
     e.preventDefault();
     setRunning(true);
@@ -87,16 +99,7 @@ export default function DashboardPage() {
     try {
       const detail = await apiFetch<BacktestDetail>("/api/v1/backtests", {
         method: "POST",
-        body: JSON.stringify({
-          symbol,
-          timeframe,
-          rule,
-          params: params(),
-          start_capital: capital,
-          lookback_days: lookback,
-          sl_pct: slPct,
-          tp_pct: tpPct,
-        }),
+        body: JSON.stringify(payload()),
       });
       await loadRuns();
       router.push(`/backtests/${detail.id}`);
@@ -104,6 +107,23 @@ export default function DashboardPage() {
       setError(e instanceof Error ? e.message : "Backtest failed");
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function runOptimize() {
+    setOptimizing(true);
+    setError(null);
+    setOptResults(null);
+    try {
+      const res = await apiFetch<OptimizeResult>("/api/v1/backtests/optimize", {
+        method: "POST",
+        body: JSON.stringify(payload()),
+      });
+      setOptResults(res);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Optimize failed");
+    } finally {
+      setOptimizing(false);
     }
   }
 
@@ -189,6 +209,18 @@ export default function DashboardPage() {
               <input type="number" min={100} step={100} value={capital} onChange={(e) => setCapital(+e.target.value)} className={`${inputCls} w-28`} />
             </Field>
 
+            <Field label="Direction">
+              <select value={direction} onChange={(e) => setDirection(e.target.value as "long" | "short" | "both")} className={inputCls}>
+                <option value="long">Long</option>
+                <option value="short">Short</option>
+                <option value="both">Both</option>
+              </select>
+            </Field>
+            <Field label="Leverage">
+              <select value={leverage} onChange={(e) => setLeverage(+e.target.value)} className={inputCls}>
+                {[1, 2, 3, 5, 10].map((l) => <option key={l} value={l}>{l}x</option>)}
+              </select>
+            </Field>
             <Field label="Stop %">
               <input type="number" min={0} step={0.5} value={slPct} onChange={(e) => setSlPct(+e.target.value)} className={`${inputCls} w-20`} title="0 = off" />
             </Field>
@@ -203,8 +235,45 @@ export default function DashboardPage() {
             >
               {running ? "Running…" : "Run backtest"}
             </button>
+            <button
+              type="button"
+              onClick={runOptimize}
+              disabled={optimizing}
+              className="rounded-md border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800 transition disabled:opacity-50"
+              title="Sweep this rule's parameters and rank them"
+            >
+              {optimizing ? "Optimizing…" : "Optimize"}
+            </button>
           </form>
           {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+
+          {optResults && (
+            <div className="mt-4 rounded-lg border border-neutral-800 bg-neutral-950/40 p-4">
+              <div className="text-sm font-medium text-neutral-300 mb-2">
+                Optimizer — top parameters by Sharpe ({rule})
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-neutral-400 border-b border-neutral-800 text-left">
+                    <tr><Th>Params</Th><Th>Return</Th><Th>Sharpe</Th><Th>Max DD</Th><Th>Win %</Th><Th>Trades</Th></tr>
+                  </thead>
+                  <tbody>
+                    {optResults.results.slice(0, 8).map((r, i) => (
+                      <tr key={i} className="border-b border-neutral-900">
+                        <Td className="text-neutral-300">{Object.entries(r.params).map(([k, v]) => `${k} ${v}`).join(", ") || "—"}</Td>
+                        <Td className={signClass(r.return_pct)}>{pct(r.return_pct)}</Td>
+                        <Td>{num(r.sharpe)}</Td>
+                        <Td className="text-red-400">{pct(r.max_drawdown_pct)}</Td>
+                        <Td>{pct(r.win_rate_pct)}</Td>
+                        <Td>{r.num_trades}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-amber-400/90">⚠️ {optResults.warning}</p>
+            </div>
+          )}
         </section>
 
         {/* Runs */}

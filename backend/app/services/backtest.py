@@ -22,6 +22,7 @@ import pandas as pd
 import psycopg
 from psycopg.types.json import Jsonb
 
+from research.edge_study import indicators as ind
 from research.edge_study import strategies as st
 from research.edge_study.backtest import run_backtest
 from research.edge_study.metrics import Metrics, compute_metrics
@@ -42,6 +43,24 @@ RULES = {
 }
 
 
+def directional_target(df: pd.DataFrame, rule: str, params: dict, direction: str) -> pd.Series:
+    """Map a rule's long signal to a directional target in {-1, 0, +1}.
+
+    long  : 0/+1 (the rule as-is)
+    short : 0/-1 (short when the rule is bearish / overbought)
+    both  : +1/-1 (always in the market, flipping with the trend)
+    """
+    base = RULES[rule](df, params or {})  # 0/1 long target
+    if direction == "long" or rule == "buy_and_hold":
+        return base
+    if rule == "rsi_reversion":
+        overbought = float((params or {}).get("overbought", 70))
+        short_leg = (ind.rsi(df["close"], int((params or {}).get("period", 14))) > overbought).astype(float)
+        return (-short_leg) if direction == "short" else (base - short_leg)
+    # trend-style (ema/macd): base 1 = bullish, 0 = bearish
+    return (base - 1.0) if direction == "short" else (base * 2 - 1.0)
+
+
 _BARS_PER_DAY = {"1m": 1440, "5m": 288, "15m": 96, "1h": 24, "4h": 6, "1d": 1}
 _MAX_BARS = 4000  # cap to keep backtests fast
 # default windows pull as much history as is sensible -> more trades to judge
@@ -60,14 +79,21 @@ class BacktestConfig:
     lookback_days: int = 0   # 0 = default window for the timeframe
     sl_pct: float = 0.0      # stop-loss %, 0 = off
     tp_pct: float = 0.0      # take-profit %, 0 = off
+    direction: str = "long"  # long | short | both
+    leverage: float = 1.0
 
     def __post_init__(self):
         self.params = self.params or {}
         if self.rule not in RULES:
             raise ValueError(f"Unknown rule '{self.rule}'. Known: {list(RULES)}")
+        if self.direction not in ("long", "short", "both"):
+            raise ValueError("direction must be long, short or both")
 
     def uses_sltp(self) -> bool:
         return self.sl_pct > 0 or self.tp_pct > 0
+
+    def uses_sim(self) -> bool:
+        return self.direction != "long" or self.leverage > 1 or self.uses_sltp()
 
     def bars(self) -> int:
         if self.lookback_days and self.lookback_days > 0:
@@ -82,6 +108,7 @@ class BacktestConfig:
             "fee_bps": self.fee_bps, "slippage_bps": self.slippage_bps,
             "lookback_days": self.lookback_days,
             "sl_pct": self.sl_pct, "tp_pct": self.tp_pct,
+            "direction": self.direction, "leverage": self.leverage,
         }
 
 
@@ -162,12 +189,16 @@ def _intraday_metrics(result, start_capital: float) -> dict:
 
 
 def run_sim(df: pd.DataFrame, target: pd.Series, start_capital: float,
-            fee_bps: float, slippage_bps: float, sl_pct: float, tp_pct: float):
-    """Bar-by-bar long/flat backtest WITH stop-loss / take-profit.
+            fee_bps: float, slippage_bps: float, sl_pct: float, tp_pct: float,
+            leverage: float = 1.0):
+    """Bar-by-bar LONG/SHORT backtest with leverage, stop-loss/take-profit and
+    isolated-margin liquidation.
 
-    Decision at close[t-1] is filled at open[t] (no lookahead); while in a
-    position, an intrabar stop-loss/take-profit can exit at the level itself.
-    If both could trigger in one bar, the stop is assumed hit first (conservative).
+    `target` ∈ {-1, 0, +1} (short / flat / long), decided at close[t-1] and
+    filled at open[t] (no lookahead). All-in: each position commits the whole
+    equity as margin; notional = equity × leverage. While in a position, an
+    intrabar liquidation / stop / take-profit exits at the level (worst-first).
+    A liquidation wipes the equity (the cost of all-in leverage).
     """
     import numpy as np
     from research.edge_study.backtest import BacktestResult, Trade
@@ -175,59 +206,81 @@ def run_sim(df: pd.DataFrame, target: pd.Series, start_capital: float,
     o = df["open"].values; h = df["high"].values
     lo = df["low"].values; c = df["close"].values
     times = df["open_time"].reset_index(drop=True)
-    tgt = target.reset_index(drop=True).fillna(0).astype(float).values
+    tgt = target.reset_index(drop=True).fillna(0).clip(-1, 1).round().astype(int).values
     cost = (fee_bps + slippage_bps) / 10_000.0
     sl = sl_pct / 100.0 if sl_pct else None
     tp = tp_pct / 100.0 if tp_pct else None
     n = len(df)
 
-    cash = start_capital
+    equity = start_capital
     in_pos = False
-    qty = 0.0
-    entry_price = entry_fee = 0.0
+    direction = 0
+    entry = qty = margin = entry_fee = 0.0
     entry_time = None
     entry_equity = start_capital
-    equity = np.empty(n)
+    eq_curve = np.empty(n)
     pos_arr = np.zeros(n)
     trades: list = []
 
     def _close(px: float, i: int, reason: str):
-        nonlocal cash, in_pos, qty
-        proceeds = qty * px
-        fee = proceeds * cost
-        cash += proceeds - fee
-        trades.append(Trade(entry_time, times.iloc[i], entry_equity, cash,
-                            entry_price, px, qty, entry_fee + fee, reason))
+        nonlocal equity, in_pos, direction, qty
+        exit_fee = qty * px * cost
+        realized = max(margin - entry_fee - exit_fee + direction * (px - entry) * qty, 0.0)
+        t = Trade(entry_time, times.iloc[i], entry_equity, realized, entry, px,
+                  qty, entry_fee + exit_fee, reason, "long" if direction > 0 else "short")
+        trades.append(t)
+        equity = realized
         in_pos = False
+        direction = 0
         qty = 0.0
 
     for i in range(n):
-        desired = tgt[i - 1] if i > 0 else 0.0
+        desired = tgt[i - 1] if i > 0 else 0
         if i > 0:
-            if in_pos and desired < 1:
+            if in_pos and desired != direction:
                 _close(o[i], i, "signal")
-            elif not in_pos and desired >= 1:
-                px = o[i]
-                q = cash / (px * (1 + cost))
-                entry_fee = q * px * cost
-                qty, entry_price, entry_time, entry_equity = q, px, times.iloc[i], cash
-                cash -= q * px + entry_fee
+            if not in_pos and desired != 0 and equity > 1e-6:
+                direction = desired
+                entry = o[i]
+                margin = equity
+                qty = (margin * leverage) / entry
+                entry_fee = qty * entry * cost
+                entry_time = times.iloc[i]
+                entry_equity = equity
                 in_pos = True
-        if in_pos and (sl or tp):
-            stop_p = entry_price * (1 - sl) if sl else None
-            tp_p = entry_price * (1 + tp) if tp else None
-            if stop_p is not None and lo[i] <= stop_p:
-                _close(stop_p, i, "stop_loss")
-            elif tp_p is not None and h[i] >= tp_p:
-                _close(tp_p, i, "take_profit")
-        equity[i] = cash + (qty * c[i] if in_pos else 0.0)
-        pos_arr[i] = 1.0 if in_pos else 0.0
+        if in_pos:
+            liq = entry * (1 - direction * (1.0 / leverage))  # long: e(1-1/L), short: e(1+1/L)
+            stop_p = (entry * (1 - sl) if direction > 0 else entry * (1 + sl)) if sl else None
+            tp_p = (entry * (1 + tp) if direction > 0 else entry * (1 - tp)) if tp else None
+            exit_px = reason = None
+            if direction > 0:
+                if leverage > 1 and lo[i] <= liq:
+                    exit_px, reason = liq, "liquidation"
+                elif stop_p is not None and lo[i] <= stop_p:
+                    exit_px, reason = stop_p, "stop_loss"
+                elif tp_p is not None and h[i] >= tp_p:
+                    exit_px, reason = tp_p, "take_profit"
+            else:
+                if leverage > 1 and h[i] >= liq:
+                    exit_px, reason = liq, "liquidation"
+                elif stop_p is not None and h[i] >= stop_p:
+                    exit_px, reason = stop_p, "stop_loss"
+                elif tp_p is not None and lo[i] <= tp_p:
+                    exit_px, reason = tp_p, "take_profit"
+            if exit_px is not None:
+                _close(exit_px, i, reason)
+        eq_curve[i] = max(margin - entry_fee + direction * (c[i] - entry) * qty, 0.0) if in_pos else equity
+        pos_arr[i] = float(direction)
 
     if in_pos:  # final mark-to-market
-        trades.append(Trade(entry_time, times.iloc[-1], entry_equity, equity[-1],
-                            entry_price, c[-1], qty, entry_fee, "end"))
+        x = c[-1]
+        exit_fee = qty * x * cost
+        realized = max(margin - entry_fee - exit_fee + direction * (x - entry) * qty, 0.0)
+        trades.append(Trade(entry_time, times.iloc[-1], entry_equity, realized, entry, x,
+                            qty, entry_fee + exit_fee, "end", "long" if direction > 0 else "short"))
+        equity = realized
 
-    eq = pd.Series(equity, index=df["open_time"].values)
+    eq = pd.Series(eq_curve, index=df["open_time"].values)
     net_ret = eq.pct_change().fillna(0.0)
     pos = pd.Series(pos_arr, index=df["open_time"].values)
     return BacktestResult(equity=eq, net_ret=net_ret, position=pos, trades=trades,
@@ -245,6 +298,55 @@ def _equity_curve(equity: pd.Series, max_points: int = 2000) -> list[dict]:
             for t, v in pts.items()]
 
 
+def _param_grid(rule: str) -> list[dict]:
+    if rule in ("ema_crossover", "macd_crossover"):
+        out = []
+        for fast in (5, 8, 12, 20, 50):
+            for slow in (20, 26, 50, 100, 200):
+                if fast < slow:
+                    out.append({"fast": fast, "slow": slow} if rule == "ema_crossover"
+                               else {"fast": fast, "slow": slow, "signal": 9})
+        return out
+    if rule == "rsi_reversion":
+        return [{"period": p, "oversold": o, "overbought": 100 - o}
+                for p in (7, 14, 21) for o in (20, 25, 30)]
+    return [{}]
+
+
+def optimize(conn: psycopg.Connection, cfg: BacktestConfig) -> dict:
+    """Sweep the rule's parameter grid over the same window and rank by Sharpe.
+    Loads candles once. Returns ranked rows + an overfitting warning."""
+    _, df = load_window(conn, cfg.symbol, cfg.timeframe, cfg.bars())
+    use_sim = cfg.uses_sim()
+    rows = []
+    for params in _param_grid(cfg.rule):
+        if use_sim:
+            tgt = directional_target(df, cfg.rule, params, cfg.direction)
+            res = run_sim(df, tgt, cfg.start_capital, cfg.fee_bps, cfg.slippage_bps,
+                          cfg.sl_pct, cfg.tp_pct, cfg.leverage)
+        else:
+            res = run_backtest(df, RULES[cfg.rule](df, params), start_capital=cfg.start_capital,
+                               fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps)
+        m = compute_metrics(res, cfg.timeframe)
+        rows.append({
+            "params": params,
+            "return_pct": _finite(m.total_return_pct),
+            "sharpe": _finite(m.sharpe),
+            "max_drawdown_pct": _finite(m.max_drawdown_pct),
+            "win_rate_pct": _finite(m.win_rate_pct),
+            "num_trades": m.num_trades,
+        })
+    rows.sort(key=lambda r: (r["sharpe"] if r["sharpe"] is not None else -99), reverse=True)
+    return {
+        "results": rows,
+        "warning": ("Picking the parameters that worked best on past data is overfitting — "
+                    "the top combo is unlikely to repeat live. Use it as a starting point, "
+                    "prefer a broad plateau of decent results over a single spike, and "
+                    "forward-test in paper before trusting it."),
+        "range": [df["open_time"].iloc[0].isoformat(), df["open_time"].iloc[-1].isoformat()],
+    }
+
+
 def run_and_persist(
     conn: psycopg.Connection, user_id: str, cfg: BacktestConfig,
     strategy_id: str | None = None,
@@ -252,11 +354,12 @@ def run_and_persist(
     """Run the backtest on stored candles and persist run + trades. Returns
     (backtest_run_id, metrics)."""
     symbol_id, df = load_window(conn, cfg.symbol, cfg.timeframe, cfg.bars())
-    target = RULES[cfg.rule](df, cfg.params)
-    if cfg.uses_sltp():
+    if cfg.uses_sim():
+        target = directional_target(df, cfg.rule, cfg.params, cfg.direction)
         result = run_sim(df, target, cfg.start_capital, cfg.fee_bps,
-                         cfg.slippage_bps, cfg.sl_pct, cfg.tp_pct)
+                         cfg.slippage_bps, cfg.sl_pct, cfg.tp_pct, cfg.leverage)
     else:
+        target = RULES[cfg.rule](df, cfg.params)
         result = run_backtest(
             df, target, start_capital=cfg.start_capital,
             fee_bps=cfg.fee_bps, slippage_bps=cfg.slippage_bps,
@@ -284,6 +387,12 @@ def run_and_persist(
         "benchmark_curve": _equity_curve(bh.equity, max_points=300),
     }
 
+    # AI review of the result (best-effort; None if no key/unavailable)
+    from . import ai
+    review = ai.review_backtest({**cfg.snapshot(), **{k: v for k, v in metrics_json.items() if k != "benchmark_curve"}})
+    if review:
+        metrics_json["ai_review"] = review
+
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -305,8 +414,9 @@ def run_and_persist(
 
         trade_rows = []
         for t in result.trades:
+            side = "sell" if getattr(t, "direction", "long") == "short" else "buy"
             trade_rows.append((
-                "backtest", run_id, user_id, strategy_id, symbol_id, "buy",
+                "backtest", run_id, user_id, strategy_id, symbol_id, side,
                 t.entry_time, t.entry_price, t.exit_time, t.exit_price, t.qty,
                 t.fees, t.pnl, getattr(t, "exit_reason", "signal"),
             ))

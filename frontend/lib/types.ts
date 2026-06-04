@@ -28,6 +28,20 @@ export interface Metrics {
   benchmark_return_pct?: number | null;
   beats_buy_hold?: boolean;
   benchmark_curve?: EquityPoint[];
+  ai_review?: string;
+}
+
+export interface OptimizeResult {
+  results: {
+    params: Record<string, number>;
+    return_pct: number | null;
+    sharpe: number | null;
+    max_drawdown_pct: number | null;
+    win_rate_pct: number | null;
+    num_trades: number;
+  }[];
+  warning: string;
+  range: string[];
 }
 
 export interface BacktestSummary {
