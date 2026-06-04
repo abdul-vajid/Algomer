@@ -216,6 +216,7 @@ def run_sim(df: pd.DataFrame, target: pd.Series, start_capital: float,
     equity = start_capital
     in_pos = False
     direction = 0
+    blocked = 0   # direction we just stop/take-exited — don't re-enter until signal resets
     entry = qty = margin = entry_fee = 0.0
     entry_time = None
     entry_equity = start_capital
@@ -224,23 +225,29 @@ def run_sim(df: pd.DataFrame, target: pd.Series, start_capital: float,
     trades: list = []
 
     def _close(px: float, i: int, reason: str):
-        nonlocal equity, in_pos, direction, qty
+        nonlocal equity, in_pos, direction, qty, blocked
         exit_fee = qty * px * cost
         realized = max(margin - entry_fee - exit_fee + direction * (px - entry) * qty, 0.0)
         t = Trade(entry_time, times.iloc[i], entry_equity, realized, entry, px,
                   qty, entry_fee + exit_fee, reason, "long" if direction > 0 else "short")
         trades.append(t)
         equity = realized
+        if reason in ("stop_loss", "take_profit", "liquidation"):
+            blocked = direction  # don't re-enter this direction until the signal resets
         in_pos = False
         direction = 0
         qty = 0.0
 
     for i in range(n):
         desired = tgt[i - 1] if i > 0 else 0
+        if desired != blocked:
+            blocked = 0  # signal left the blocked direction — re-entry allowed again
         if i > 0:
             if in_pos and desired != direction:
                 _close(o[i], i, "signal")
-            if not in_pos and desired != 0 and equity > 1e-6:
+            # enter only on a fresh signal — never immediately after a stop/take in
+            # the same direction (prevents stop-out → re-enter churn)
+            if not in_pos and desired != 0 and desired != blocked and equity > 1e-6:
                 direction = desired
                 entry = o[i]
                 margin = equity

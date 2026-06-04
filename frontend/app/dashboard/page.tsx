@@ -204,11 +204,11 @@ export default function DashboardPage() {
             )}
             {rule === "donchian" && (
               <>
-                <Field label="Entry (high)">
-                  <input type="number" min={2} value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} title="break above N-bar high" />
+                <Field label="Entry period">
+                  <input type="number" min={2} value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} title="buy on a break above this many bars' high" />
                 </Field>
-                <Field label="Exit (low)">
-                  <input type="number" min={2} value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} title="break below N-bar low" />
+                <Field label="Exit period">
+                  <input type="number" min={2} value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} title="exit on a break below this many bars' low" />
                 </Field>
               </>
             )}

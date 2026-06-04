@@ -131,8 +131,8 @@ export default function StrategiesPage() {
             )}
             {rule === "donchian" && (
               <>
-                <Field label="Entry (high)"><input type="number" value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} /></Field>
-                <Field label="Exit (low)"><input type="number" value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} /></Field>
+                <Field label="Entry period"><input type="number" value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} /></Field>
+                <Field label="Exit period"><input type="number" value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} /></Field>
               </>
             )}
             <Field label="Timeframe">
