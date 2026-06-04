@@ -53,6 +53,7 @@ python -m backend.scripts.refresh_market          # keep candles + signals fresh
 python -m backend.scripts.generate_signals        # (re)compute signals
 python -m backend.scripts.run_scanner             # evaluate alerts -> notifications
 python -m backend.scripts.run_paper               # step paper-trading accounts forward
+python -m backend.scripts.run_autoexit            # close positions that hit stop/target (all users)
 ```
 
 Example cron (every few minutes):

@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Nav } from "@/components/Nav";
 import { InfoButton } from "@/components/InfoButton";
 import { Watchlist } from "@/components/Watchlist";
 import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
+import { useLivePrice } from "@/lib/useLivePrice";
 import { Position, PriceOut, TradePlan } from "@/lib/types";
 
 const PRICES_MS = 15_000;
 const POS_MS = 10_000;
-const TIMEFRAMES = ["15m", "1h", "4h", "1d"];
+const TIMEFRAMES = ["1m", "5m", "15m", "1h", "4h", "1d"];
 const LEVERAGES = [1, 2, 3, 5, 10, 20];
 
 const moodColor = (s: number) =>
@@ -49,6 +50,28 @@ export default function PlanPage() {
     if (!user) return;
     loadPositions(); const id = setInterval(loadPositions, POS_MS); return () => clearInterval(id);
   }, [user]);
+
+  // real-time price for the selected coin (Binance websocket)
+  const livePrice = useLivePrice(symbol);
+  const lastExitCheck = useRef(0);
+  useEffect(() => {
+    if (livePrice == null) return;
+    // instant stop/target/liquidation check on every tick (while the page is open)
+    const hit = positions.some((p) => {
+      if (p.status !== "open" || p.symbol !== symbol) return false;
+      if (p.direction === "long")
+        return (p.liquidation != null && livePrice <= p.liquidation) ||
+               (p.stop != null && livePrice <= p.stop) ||
+               (p.target != null && livePrice >= p.target);
+      return (p.liquidation != null && livePrice >= p.liquidation) ||
+             (p.stop != null && livePrice >= p.stop) ||
+             (p.target != null && livePrice <= p.target);
+    });
+    if (hit && Date.now() - lastExitCheck.current > 1500) {
+      lastExitCheck.current = Date.now();
+      loadPositions(); // server closes at the trigger level, instantly
+    }
+  }, [livePrice, positions, symbol]);
 
   useEffect(() => {
     if (!user) return;
@@ -122,7 +145,15 @@ export default function PlanPage() {
             {plan && (
               <div className="space-y-5">
                 <div>
-                  <div className="text-sm text-neutral-500">{plan.symbol} · {plan.timeframe} · {f(plan.price)}</div>
+                  <div className="text-sm text-neutral-500 flex items-center gap-2">
+                    <span>{plan.symbol} · {plan.timeframe}</span>
+                    <span className="text-neutral-200 tabular-nums">{f(livePrice ?? plan.price)}</span>
+                    {livePrice != null && (
+                      <span className="inline-flex items-center gap-1 text-emerald-400 text-xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> live
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
                     <span className={`rounded-md border px-2.5 py-1 text-sm font-bold ${dirBadge(plan.direction)}`}>
                       {plan.direction === "none" ? "NO TRADE" : plan.direction.toUpperCase()}

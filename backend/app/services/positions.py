@@ -71,23 +71,25 @@ def close_position(conn: psycopg.Connection, user_id: str, pid: str, reason: str
     conn.commit()
 
 
-def auto_exit(conn: psycopg.Connection, user_id: str) -> int:
+def auto_exit(conn: psycopg.Connection, user_id: str | None = None) -> int:
     """Close any open position whose stop / target / liquidation has been hit,
-    based on the latest price. Best-effort: only checks when called (i.e. on
-    page load / poll), since there is no always-on worker. Returns # closed.
+    based on the latest price. Returns # closed.
 
-    Fills at the trigger level (where a stop/limit order would have executed).
-    A level on the wrong side of entry (e.g. user flipped direction) is ignored
-    so it can't trigger a bogus instant exit.
+    Called from list_positions (page load / poll), from the live websocket tick
+    (instant, while the page is open), and from the run_autoexit worker
+    (user_id=None → all users, while the machine is on). Fills at the trigger
+    level. A level on the wrong side of entry (flipped direction) is ignored.
     """
+    where = "p.status='open'" + (" and p.user_id=%s" if user_id else "")
+    args = (user_id,) if user_id else ()
     rows = conn.execute(
-        """
+        f"""
         select p.id, s.exchange_sym, p.direction, p.entry_price, p.qty, p.margin,
                p.stop, p.target, p.liquidation
         from positions p join symbols s on s.id = p.symbol_id
-        where p.user_id=%s and p.status='open'
+        where {where}
         """,
-        (user_id,),
+        args,
     ).fetchall()
     if not rows:
         return 0
