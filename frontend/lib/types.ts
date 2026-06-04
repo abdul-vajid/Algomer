@@ -175,6 +175,7 @@ export interface TradePlan {
   trend: string;
   verdict: "take" | "wait";
   confidence: number;
+  verdict_reason: string;
   analysis: string;
   ai_used: boolean;
   mood: { score: number; label: string; advice: string; rsi: number };
@@ -195,6 +196,7 @@ export interface TradePlan {
   price_action: { structure: string; location: string; momentum: string; volume: string; note: string; range_pct: number };
   psychology: string[];
   hints: string[];
+  reasons: { text: string; ok: boolean | null }[];
   warnings: string[];
 }
 

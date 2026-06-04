@@ -232,6 +232,7 @@ class TradePlanOut(BaseModel):
     trend: str
     verdict: str              # take | wait
     confidence: int
+    verdict_reason: str
     analysis: str
     ai_used: bool
     mood: MoodOut
@@ -247,6 +248,7 @@ class TradePlanOut(BaseModel):
     price_action: PriceAction
     psychology: list[str]
     hints: list[str]
+    reasons: list[dict[str, Any]]
     warnings: list[str]
 
 

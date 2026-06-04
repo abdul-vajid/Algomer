@@ -32,7 +32,8 @@ SYSTEM = (
     "direction (long/short/none); if direction is 'none', you should almost "
     "always WAIT. Do NOT invent price numbers — reason only from the facts. "
     "Respond as JSON: {\"verdict\":\"take\"|\"wait\",\"confidence\":<int>,"
-    "\"analysis\":\"<text>\"}."
+    "\"reason\":\"<one short phrase, max 12 words, that justifies THIS verdict>\","
+    "\"analysis\":\"<2-4 sentence explanation>\"}."
 )
 
 
@@ -118,7 +119,7 @@ def analyze(facts: dict, cache_key: str) -> dict | None:
                     {"role": "user", "content": json.dumps(facts)},
                 ],
                 "response_format": {"type": "json_object"},
-                "temperature": 0.3,
+                "temperature": 0,  # deterministic: same facts -> same verdict
                 "max_tokens": 350,
             },
             timeout=30,
@@ -129,6 +130,7 @@ def analyze(facts: dict, cache_key: str) -> dict | None:
         out = {
             "verdict": "take" if str(data.get("verdict", "")).lower() == "take" else "wait",
             "confidence": max(0, min(100, int(data.get("confidence", 50)))),
+            "reason": str(data.get("reason", "")).strip(),
             "analysis": str(data.get("analysis", "")).strip(),
         }
         _CACHE[cache_key] = (time.time(), out)

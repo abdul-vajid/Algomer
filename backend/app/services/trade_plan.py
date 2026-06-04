@@ -198,6 +198,37 @@ def _psychology(direction: str, verdict: str, mood: dict, rr, conf_pct: int) -> 
     return out[:4]
 
 
+def _verdict_reasons(direction: str, rr, mood: dict, confluence: dict) -> list[dict]:
+    """Transparent, deterministic factors behind the verdict. Each is {text, ok}
+    where ok=True supports a TAKE, False is a reason to WAIT, None is neutral."""
+    out: list[dict] = []
+    if direction == "none":
+        out.append({"text": "No clear trend — market is ranging", "ok": False})
+        return out
+    if rr is None:
+        out.append({"text": "No valid risk/reward", "ok": False})
+    elif rr >= 2:
+        out.append({"text": f"Strong risk/reward {rr}:1", "ok": True})
+    elif rr >= 1.5:
+        out.append({"text": f"Acceptable risk/reward {rr}:1", "ok": True})
+    else:
+        out.append({"text": f"Weak risk/reward {rr}:1 (want ≥ 1.5)", "ok": False})
+
+    pct, a, t = confluence["pct"], confluence["agree"], confluence["total"]
+    if pct >= 80:
+        out.append({"text": f"Indicators strongly agree ({a}/{t})", "ok": True})
+    elif pct < 50:
+        out.append({"text": f"Indicators mixed ({a}/{t} agree)", "ok": False})
+    else:
+        out.append({"text": f"Indicators partly agree ({a}/{t})", "ok": None})
+
+    if direction == "long" and mood["score"] >= 75:
+        out.append({"text": "Buying into extreme greed — chase risk", "ok": False})
+    elif direction == "short" and mood["score"] <= 25:
+        out.append({"text": "Shorting into extreme fear — bounce/squeeze risk", "ok": False})
+    return out
+
+
 def _hints(direction: str, plan_has_levels: bool, rr) -> list[str]:
     out = [
         "Wait for price to reach the entry zone — chasing a move that already ran is the #1 beginner mistake.",
@@ -320,6 +351,7 @@ def build_trade_plan(
     price_action = _price_action(df, price, hi_n, lo_n, change_14)
     psychology = _psychology(direction, det_verdict, mood, rr, confluence["pct"])
     hints = _hints(direction, entry_zone is not None, rr)
+    reasons = _verdict_reasons(direction, rr, mood, confluence)
 
     facts = {
         "symbol": symbol, "timeframe": timeframe, "price": round(price, 6),
@@ -341,6 +373,7 @@ def build_trade_plan(
 
     if ai_out:
         verdict, confidence, analysis, ai_used = ai_out["verdict"], ai_out["confidence"], ai_out["analysis"], True
+        verdict_reason = ai_out.get("reason") or ""
     else:
         verdict, confidence, ai_used = det_verdict, conf, False
         dirn = {"long": "long (buy)", "short": "short (sell)", "none": "no trade"}[direction]
@@ -352,11 +385,16 @@ def build_trade_plan(
                f"{risk_pct:g}% max loss." if verdict == "take"
                else "Not a high-quality setup right now; waiting is often the better trade.")
         )
+        # fallback reason: the strongest WAIT factor, or a TAKE summary
+        neg = [r["text"] for r in reasons if r["ok"] is False]
+        verdict_reason = neg[0] if (verdict == "wait" and neg) else (
+            "Trend, risk/reward and indicators align" if verdict == "take" else "Low-quality setup")
 
     return {
         "symbol": symbol, "timeframe": timeframe, "price": round(price, 6),
         "direction": direction, "trend": trend,
-        "verdict": verdict, "confidence": confidence, "analysis": analysis, "ai_used": ai_used,
+        "verdict": verdict, "confidence": confidence, "verdict_reason": verdict_reason,
+        "analysis": analysis, "ai_used": ai_used,
         "mood": mood,
         "entry_zone": entry_zone, "target_zone": target_zone, "stop": stop, "entry": entry,
         "risk_reward": rr,
@@ -364,6 +402,6 @@ def build_trade_plan(
                      "risk_amount": round(risk_amount, 2), "capped": capped},
         "supports": supports[:3], "resistances": resistances[:3],
         "confluence": confluence, "price_action": price_action,
-        "psychology": psychology, "hints": hints,
+        "psychology": psychology, "hints": hints, "reasons": reasons,
         "warnings": warnings,
     }

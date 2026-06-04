@@ -164,6 +164,23 @@ export default function PlanPage() {
                     <span className="text-sm text-neutral-400">confidence {plan.confidence}</span>
                     {plan.ai_used && <span className="text-[10px] uppercase tracking-wide rounded bg-violet-500/20 text-violet-300 px-1.5 py-0.5">AI</span>}
                   </div>
+                  {plan.verdict_reason && (
+                    <div className="mt-1.5 text-sm text-neutral-300">
+                      <span className="text-neutral-500">Why {plan.verdict}:</span> {plan.verdict_reason}
+                    </div>
+                  )}
+                  {plan.reasons?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {plan.reasons.map((r, i) => (
+                        <span key={i} className={`text-xs rounded-md px-2 py-0.5 border ${
+                          r.ok === true ? "border-emerald-500/40 text-emerald-400 bg-emerald-500/5"
+                          : r.ok === false ? "border-red-500/40 text-red-400 bg-red-500/5"
+                          : "border-neutral-700 text-neutral-400"}`}>
+                          {r.ok === true ? "✓ " : r.ok === false ? "✕ " : "• "}{r.text}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
