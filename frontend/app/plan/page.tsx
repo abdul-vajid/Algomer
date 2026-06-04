@@ -247,6 +247,9 @@ export default function PlanPage() {
           <aside className="min-h-0 overflow-y-auto no-scrollbar rounded-xl border border-neutral-800 bg-neutral-900/40 p-4 space-y-4">
             <div>
               <h2 className="text-sm font-medium text-neutral-300 mb-2">Open positions ({open.length})</h2>
+              {open.length > 0 && (
+                <p className="text-[11px] text-neutral-600 mb-2">Auto-exits at target/stop while this page is open (checked every 10s).</p>
+              )}
               {open.length === 0 ? <p className="text-sm text-neutral-500">No open positions yet. Take a trade from the plan.</p> : (
                 <div className="space-y-2">
                   {open.map((p) => (
@@ -272,7 +275,15 @@ export default function PlanPage() {
                 <div className="space-y-1.5">
                   {closed.map((p) => (
                     <div key={p.id} className="flex items-center justify-between rounded-lg border border-neutral-800 bg-neutral-950/40 px-3 py-2 text-sm">
-                      <span><span className={p.direction === "long" ? "text-emerald-400" : "text-red-400"}>{p.direction.toUpperCase()}</span> <span className="text-neutral-400">{p.symbol.replace("/USDT", "")} {p.leverage}x</span></span>
+                      <span>
+                        <span className={p.direction === "long" ? "text-emerald-400" : "text-red-400"}>{p.direction.toUpperCase()}</span>{" "}
+                        <span className="text-neutral-400">{p.symbol.replace("/USDT", "")} {p.leverage}x</span>
+                        {p.exit_reason && p.exit_reason !== "manual" && (
+                          <span className={`ml-1 text-[10px] uppercase ${p.exit_reason === "take_profit" ? "text-emerald-500/80" : "text-red-500/80"}`}>
+                            {p.exit_reason.replace("_", " ")}
+                          </span>
+                        )}
+                      </span>
                       <span className="flex items-center gap-2">
                         <span className={`tabular-nums font-medium ${sign(p.pnl)}`}>{p.pnl >= 0 ? "+" : ""}{f(p.pnl)} <span className="text-xs">({p.return_pct >= 0 ? "+" : ""}{p.return_pct.toFixed(0)}%)</span></span>
                         <button onClick={() => removePosition(p)} className="text-neutral-600 hover:text-red-400 transition" title="Delete from history">✕</button>

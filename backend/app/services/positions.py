@@ -50,7 +50,7 @@ def _pnl(direction: str, entry: float, price: float, qty: float, margin: float) 
     return max(raw, -margin)  # isolated margin: can't lose more than you put up
 
 
-def close_position(conn: psycopg.Connection, user_id: str, pid: str) -> None:
+def close_position(conn: psycopg.Connection, user_id: str, pid: str, reason: str = "manual") -> None:
     row = conn.execute(
         "select s.exchange_sym, p.direction, p.entry_price, p.qty, p.margin, p.status "
         "from positions p join symbols s on s.id=p.symbol_id where p.id=%s and p.user_id=%s",
@@ -64,18 +64,85 @@ def close_position(conn: psycopg.Connection, user_id: str, pid: str) -> None:
     price = fetch_ticker(ex)["price"]
     pnl = _pnl(direction, entry, price, qty, margin)
     conn.execute(
-        "update positions set status='closed', exit_price=%s, pnl=%s, return_pct=%s, closed_at=now() where id=%s",
-        (price, round(pnl, 6), round(pnl / margin * 100, 4), pid),
+        "update positions set status='closed', exit_price=%s, pnl=%s, return_pct=%s, "
+        "exit_reason=%s, closed_at=now() where id=%s",
+        (price, round(pnl, 6), round(pnl / margin * 100, 4), reason, pid),
     )
     conn.commit()
 
 
+def auto_exit(conn: psycopg.Connection, user_id: str) -> int:
+    """Close any open position whose stop / target / liquidation has been hit,
+    based on the latest price. Best-effort: only checks when called (i.e. on
+    page load / poll), since there is no always-on worker. Returns # closed.
+
+    Fills at the trigger level (where a stop/limit order would have executed).
+    A level on the wrong side of entry (e.g. user flipped direction) is ignored
+    so it can't trigger a bogus instant exit.
+    """
+    rows = conn.execute(
+        """
+        select p.id, s.exchange_sym, p.direction, p.entry_price, p.qty, p.margin,
+               p.stop, p.target, p.liquidation
+        from positions p join symbols s on s.id = p.symbol_id
+        where p.user_id=%s and p.status='open'
+        """,
+        (user_id,),
+    ).fetchall()
+    if not rows:
+        return 0
+    try:
+        ticks = fetch_tickers(list({r[1] for r in rows}))
+    except Exception:
+        return 0
+
+    closed = 0
+    for (pid, ex, direction, entry, qty, margin, stop, target, liq) in rows:
+        t = ticks.get(ex)
+        if not t:
+            continue
+        price = t["price"]
+        entry, qty, margin = float(entry), float(qty), float(margin)
+        stop = float(stop) if stop is not None else None
+        target = float(target) if target is not None else None
+        liq = float(liq) if liq is not None else None
+
+        level = reason = None
+        if direction == "long":
+            if liq is not None and price <= liq:
+                level, reason = liq, "liquidation"
+            elif stop is not None and stop < entry and price <= stop:
+                level, reason = stop, "stop_loss"
+            elif target is not None and target > entry and price >= target:
+                level, reason = target, "take_profit"
+        else:  # short
+            if liq is not None and price >= liq:
+                level, reason = liq, "liquidation"
+            elif stop is not None and stop > entry and price >= stop:
+                level, reason = stop, "stop_loss"
+            elif target is not None and target < entry and price <= target:
+                level, reason = target, "take_profit"
+
+        if reason:
+            pnl = _pnl(direction, entry, level, qty, margin)
+            conn.execute(
+                "update positions set status='closed', exit_price=%s, pnl=%s, return_pct=%s, "
+                "exit_reason=%s, closed_at=now() where id=%s and status='open'",
+                (round(level, 8), round(pnl, 6), round(pnl / margin * 100, 4), reason, pid),
+            )
+            closed += 1
+    if closed:
+        conn.commit()
+    return closed
+
+
 def list_positions(conn: psycopg.Connection, user_id: str) -> list[dict]:
+    auto_exit(conn, user_id)  # enforce stop/target/liq on every read (poll/page-load)
     rows = conn.execute(
         """
         select p.id, s.canonical, s.exchange_sym, p.direction, p.leverage, p.entry_price,
                p.qty, p.margin, p.notional, p.stop, p.target, p.liquidation, p.status,
-               p.exit_price, p.pnl, p.return_pct, p.opened_at, p.closed_at
+               p.exit_price, p.pnl, p.return_pct, p.opened_at, p.closed_at, p.exit_reason
         from positions p join symbols s on s.id = p.symbol_id
         where p.user_id=%s order by p.opened_at desc limit 200
         """,
@@ -87,7 +154,7 @@ def list_positions(conn: psycopg.Connection, user_id: str) -> list[dict]:
     out = []
     for r in rows:
         (pid, canon, ex, direction, lev, entry, qty, margin, notional, stop, target,
-         liq, status, exit_price, pnl, ret, opened, closed) = r
+         liq, status, exit_price, pnl, ret, opened, closed, exit_reason) = r
         entry, qty, margin = float(entry), float(qty), float(margin)
         if status == "open":
             mark = ticks.get(ex, {}).get("price", entry)
@@ -105,6 +172,7 @@ def list_positions(conn: psycopg.Connection, user_id: str) -> list[dict]:
             "liquidation": float(liq) if liq is not None else None,
             "status": status, "mark_price": round(float(mark), 8),
             "pnl": round(cur_pnl, 4), "return_pct": round(cur_ret, 2),
+            "exit_reason": exit_reason,
             "opened_at": opened.isoformat(), "closed_at": closed.isoformat() if closed else None,
         })
     return out

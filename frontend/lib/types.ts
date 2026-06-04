@@ -200,6 +200,7 @@ export interface Position {
   mark_price: number;
   pnl: number;
   return_pct: number;
+  exit_reason: string | null;
   opened_at: string;
   closed_at: string | null;
 }

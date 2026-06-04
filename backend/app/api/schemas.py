@@ -268,5 +268,6 @@ class PositionOut(BaseModel):
     mark_price: float
     pnl: float
     return_pct: float
+    exit_reason: Optional[str] = None
     opened_at: str
     closed_at: Optional[str]
