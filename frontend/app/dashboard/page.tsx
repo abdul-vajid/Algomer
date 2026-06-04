@@ -33,6 +33,8 @@ export default function DashboardPage() {
   const [slow, setSlow] = useState(21);
   const [signal, setSignal] = useState(9);
   const [period, setPeriod] = useState(14);
+  const [dEntry, setDEntry] = useState(20);
+  const [dExit, setDExit] = useState(10);
   const [capital, setCapital] = useState(10000);
   const [slPct, setSlPct] = useState(0);
   const [tpPct, setTpPct] = useState(0);
@@ -82,6 +84,7 @@ export default function DashboardPage() {
     if (rule === "ema_crossover") return { fast, slow };
     if (rule === "macd_crossover") return { fast, slow, signal };
     if (rule === "rsi_reversion") return { period };
+    if (rule === "donchian") return { entry: dEntry, exit: dExit };
     return {};
   }
 
@@ -198,6 +201,16 @@ export default function DashboardPage() {
               <Field label="Signal">
                 <input type="number" min={2} value={signal} onChange={(e) => setSignal(+e.target.value)} className={`${inputCls} w-20`} />
               </Field>
+            )}
+            {rule === "donchian" && (
+              <>
+                <Field label="Entry (high)">
+                  <input type="number" min={2} value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} title="break above N-bar high" />
+                </Field>
+                <Field label="Exit (low)">
+                  <input type="number" min={2} value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} title="break below N-bar low" />
+                </Field>
+              </>
             )}
             {rule === "rsi_reversion" && (
               <Field label="Period">

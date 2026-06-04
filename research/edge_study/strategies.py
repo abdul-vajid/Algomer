@@ -72,6 +72,23 @@ def rsi_reversion(
     return pos
 
 
+def donchian(df: pd.DataFrame, entry: int = 20, exit: int = 10) -> pd.Series:
+    """Donchian channel breakout (pure price action, Turtle-style).
+
+    Go long when the close breaks ABOVE the highest high of the prior `entry`
+    bars; exit when it breaks BELOW the lowest low of the prior `exit` bars.
+    The `.shift(1)` compares today's close to *previous* bars' extremes — no
+    lookahead. The 0/1 state also doubles as a bull/bear regime for long/short.
+    """
+    upper = df["high"].rolling(entry).max().shift(1)
+    lower = df["low"].rolling(exit).min().shift(1)
+    enter_sig = df["close"] > upper
+    exit_sig = df["close"] < lower
+    pos = _stateful_from_entries_exits(df.index, enter_sig, exit_sig)
+    pos[: entry] = 0.0
+    return pos
+
+
 # Registry consumed by the runner. Params chosen as common textbook defaults;
 # the point of the study is to test these *as advertised*, not to curve-fit.
 STRATEGIES: dict[str, callable] = {
@@ -80,4 +97,5 @@ STRATEGIES: dict[str, callable] = {
     "EMA Crossover (9/21)": lambda df: ema_crossover(df, 9, 21),
     "MACD Crossover (12/26/9)": lambda df: macd_crossover(df, 12, 26, 9),
     "RSI Reversion (14, 30/70)": lambda df: rsi_reversion(df, 14, 30, 70),
+    "Donchian Breakout (20/10)": lambda df: donchian(df, 20, 10),
 }

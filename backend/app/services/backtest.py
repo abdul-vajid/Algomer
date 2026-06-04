@@ -40,6 +40,7 @@ RULES = {
         df, int(p.get("period", 14)),
         float(p.get("oversold", 30)), float(p.get("overbought", 70)),
     ),
+    "donchian": lambda df, p: st.donchian(df, int(p.get("entry", 20)), int(p.get("exit", 10))),
 }
 
 
@@ -314,6 +315,10 @@ def _param_grid(rule: str) -> list[dict]:
         return [{"period": p, "oversold": o, "overbought": 100 - o}
                 for p in (5, 7, 9, 10, 12, 14, 16, 18, 21, 25, 30)
                 for o in (10, 15, 20, 22, 25, 28, 30, 32, 35, 40)]
+    if rule == "donchian":
+        return [{"entry": e, "exit": x}
+                for e in (10, 15, 20, 25, 30, 40, 50, 55, 70, 100)
+                for x in (5, 10, 15, 20, 25, 30) if x <= e]
     return [{}]  # buy_and_hold has no parameters to sweep
 
 

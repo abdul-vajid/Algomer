@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-Rule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion"]
+Rule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion", "donchian"]
 
 
 class BacktestRequest(BaseModel):
@@ -128,7 +128,7 @@ class ScannerRow(BaseModel):
     signals: dict[str, dict[str, Any]]  # rule -> {signal, confidence}
 
 
-StrategyRule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion"]
+StrategyRule = Literal["buy_and_hold", "ema_crossover", "macd_crossover", "rsi_reversion", "donchian"]
 
 
 class StrategyCreate(BaseModel):

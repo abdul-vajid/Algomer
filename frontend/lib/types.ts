@@ -224,6 +224,7 @@ export const STRATEGY_RULES = [
   { value: "ema_crossover", label: "EMA Crossover" },
   { value: "macd_crossover", label: "MACD Crossover" },
   { value: "rsi_reversion", label: "RSI Reversion" },
+  { value: "donchian", label: "Donchian Breakout (N-day high/low)" },
   { value: "buy_and_hold", label: "Buy & Hold" },
 ] as const;
 
@@ -231,6 +232,7 @@ export const RULE_LABELS: Record<string, string> = {
   ema_crossover: "EMA Crossover",
   macd_crossover: "MACD Crossover",
   rsi: "RSI",
+  donchian: "Donchian Breakout",
   volume_breakout: "Volume Breakout",
 };
 
@@ -238,6 +240,7 @@ export const RULES = [
   { value: "ema_crossover", label: "EMA Crossover" },
   { value: "macd_crossover", label: "MACD Crossover" },
   { value: "rsi_reversion", label: "RSI Reversion" },
+  { value: "donchian", label: "Donchian Breakout (N-day high/low)" },
   { value: "buy_and_hold", label: "Buy & Hold (baseline)" },
 ] as const;
 

@@ -23,6 +23,7 @@ RULES = {
     "ema_crossover": lambda df, p: st.ema_crossover(df, int(p.get("fast", 20)), int(p.get("slow", 50))),
     "macd_crossover": lambda df, p: st.macd_crossover(df, int(p.get("fast", 12)), int(p.get("slow", 26)), int(p.get("signal", 9))),
     "rsi_reversion": lambda df, p: st.rsi_reversion(df, int(p.get("period", 14)), float(p.get("oversold", 30)), float(p.get("overbought", 70))),
+    "donchian": lambda df, p: st.donchian(df, int(p.get("entry", 20)), int(p.get("exit", 10))),
 }
 
 

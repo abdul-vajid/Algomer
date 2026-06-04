@@ -33,6 +33,8 @@ export default function StrategiesPage() {
   const [timeframe, setTimeframe] = useState("1d");
   const [fast, setFast] = useState(9);
   const [slow, setSlow] = useState(21);
+  const [dEntry, setDEntry] = useState(20);
+  const [dExit, setDExit] = useState(10);
   const [sl, setSl] = useState(0);
   const [tp, setTp] = useState(0);
 
@@ -53,6 +55,7 @@ export default function StrategiesPage() {
 
   function params(): Record<string, number> {
     if (rule === "ema_crossover" || rule === "macd_crossover") return { fast, slow };
+    if (rule === "donchian") return { entry: dEntry, exit: dExit };
     if (rule === "rsi_reversion") return { period: 14 };
     return {};
   }
@@ -124,6 +127,12 @@ export default function StrategiesPage() {
               <>
                 <Field label="Fast"><input type="number" value={fast} onChange={(e) => setFast(+e.target.value)} className={`${inputCls} w-20`} /></Field>
                 <Field label="Slow"><input type="number" value={slow} onChange={(e) => setSlow(+e.target.value)} className={`${inputCls} w-20`} /></Field>
+              </>
+            )}
+            {rule === "donchian" && (
+              <>
+                <Field label="Entry (high)"><input type="number" value={dEntry} onChange={(e) => setDEntry(+e.target.value)} className={`${inputCls} w-24`} /></Field>
+                <Field label="Exit (low)"><input type="number" value={dExit} onChange={(e) => setDExit(+e.target.value)} className={`${inputCls} w-24`} /></Field>
               </>
             )}
             <Field label="Timeframe">

@@ -66,6 +66,23 @@ def rsi(df: pd.DataFrame, p: dict) -> tuple[pd.Series, pd.Series]:
     return _warmup(sig, _clamp(conf), period)
 
 
+def donchian(df: pd.DataFrame, p: dict) -> tuple[pd.Series, pd.Series]:
+    """Price-action breakout: BUY when the close is above the prior `entry`-bar
+    high, SELL when below the prior `exit`-bar low, else HOLD."""
+    entry, exit_n = int(p.get("entry", 20)), int(p.get("exit", 10))
+    upper = df["high"].rolling(entry).max().shift(1)
+    lower = df["low"].rolling(exit_n).min().shift(1)
+    sig = pd.Series("HOLD", index=df.index)
+    sig[df["close"] > upper] = "BUY"
+    sig[df["close"] < lower] = "SELL"
+    conf = pd.Series(0.0, index=df.index)
+    above = df["close"] > upper
+    below = df["close"] < lower
+    conf[above] = ((df["close"][above] / upper[above] - 1) * 2000)
+    conf[below] = ((lower[below] / df["close"][below] - 1) * 2000)
+    return _warmup(sig, _clamp(conf), entry)
+
+
 def volume_breakout(df: pd.DataFrame, p: dict) -> tuple[pd.Series, pd.Series]:
     window, mult = int(p.get("window", 20)), float(p.get("mult", 2.0))
     avg = df["volume"].rolling(window).mean()
@@ -84,6 +101,7 @@ RULES = {
     "ema_crossover": ema_crossover,
     "macd_crossover": macd_crossover,
     "rsi": rsi,
+    "donchian": donchian,
     "volume_breakout": volume_breakout,
 }
 
@@ -92,6 +110,7 @@ DEFAULT_PARAMS = {
     "ema_crossover": {"fast": 12, "slow": 26},
     "macd_crossover": {"fast": 12, "slow": 26, "signal": 9},
     "rsi": {"period": 14, "oversold": 30, "overbought": 70},
+    "donchian": {"entry": 20, "exit": 10},
     "volume_breakout": {"window": 20, "mult": 2.0},
 }
 

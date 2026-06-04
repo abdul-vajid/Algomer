@@ -8,7 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { useUser } from "@/lib/useUser";
 import { RULE_LABELS, ScannerRow } from "@/lib/types";
 
-const RULES = ["ema_crossover", "macd_crossover", "rsi", "volume_breakout"];
+const RULES = ["ema_crossover", "macd_crossover", "rsi", "donchian", "volume_breakout"];
 const REFRESH_MS = 15_000;
 
 const cellCls = (sig?: string) =>
